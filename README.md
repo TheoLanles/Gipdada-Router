@@ -4,7 +4,7 @@
 
 Français · [English](README.en.md)
 
-**Application Windows de gestion de la Livebox 5 et des autres routeurs domestiques, sans temps d'attente à l'écran.**
+**Application Windows de gestion de la Livebox et des autres routeurs domestiques, sans temps d'attente à l'écran.**
 
 ## Présentation
 
