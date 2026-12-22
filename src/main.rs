@@ -1,0 +1,2199 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Gipdada-Router : les box et bornes Wi-Fi de la maison dans une seule fenêtre.
+mod barre;
+mod carte;
+mod decouverte;
+mod freebox;
+mod journal;
+mod langue;
+mod livebox;
+mod logos;
+mod maj;
+mod miwifi;
+mod modele;
+mod nmap;
+mod openwrt;
+mod partage;
+mod reseau;
+mod sfr;
+mod theme;
+mod upnp;
+
+use crate::langue::{champ, f, tr};
+use eframe::egui::{self, Color32, RichText};
+use egui_extras::{Column, TableBuilder};
+use barre::Info;
+use journal::{noter, Niveau};
+use modele::*;
+use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::mpsc::*, thread, time::{Duration, Instant, SystemTime}};
+use theme::*;
+
+const NOM: &str = "Gipdada-Router";
+/// Nom gardé des premières versions : les mots de passe et réglages déjà enregistrés restent valables.
+const SERVICE: &str = "ControleReseau";
+/// D'un début de lecture au suivant ; avec la lecture elle-même, l'écran a moins de 5 minutes de retard.
+const INTERVALLE: u64 = 270;
+
+/// Réglages de l'app, dans reglages.json.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Reglages {
+    /// Secondes entre deux lectures automatiques, 0 = jamais.
+    actualisation: u64,
+    fond: Fond,
+    apparence: Apparence,
+    langue: langue::Langue,
+    hors_ligne: bool,
+    garder_journal: bool,
+    garder_analyses: bool,
+    /// Chercher et préparer les mises à jour au lancement.
+    maj: bool,
+}
+
+impl Default for Reglages { fn default() -> Self { Self { actualisation: INTERVALLE, fond: Fond::default(), apparence: Apparence::default(), langue: Default::default(), maj: true, hors_ligne: false, garder_journal: true, garder_analyses: true } } }
+
+impl Reglages {
+    fn lire() -> Self { dossier().and_then(|d| std::fs::read(d.join("reglages.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+
+    /// « Jamais » devient dix ans. Une valeur trop courte écrite à la main ne doit pas noyer la box.
+    fn intervalle(&self) -> Duration { Duration::from_secs(if self.actualisation == 0 { 315_360_000 } else { self.actualisation.clamp(120, 86_400) }) }
+}
+
+/// Connecter : utilisateur, mot de passe.
+enum Cmd { Connecter(String, String), Lire, Agir(Action), Intervalle(Duration) }
+/// Debut : le fil a commencé quelque chose de lui-même (actualisation automatique).
+enum Evt { Debut, Jeton(String), Connecte(Res<()>), Partiel(Etat), Etat(Res<Etat>), Fait(Res<String>), Relu(Option<Etat>) }
+
+/// Routeur ajouté par l'utilisateur, tel qu'il est enregistré.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct Config {
+    id: String,
+    genre: String,
+    nom: String,
+    ip: String,
+    /// Vide : celui d'usine.
+    #[serde(default)]
+    utilisateur: String,
+}
+
+struct Fiche {
+    c: Config,
+    tx: Sender<Cmd>,
+    rx: Receiver<Evt>,
+    connecte: bool,
+    occupe: bool,
+    mdp: String,
+    retenir: bool,
+    etat: Option<Etat>,
+    lu: Option<Instant>,
+    /// L'état affiché vient du cache, pas encore de l'appareil.
+    ancien: bool,
+    message: Option<(bool, String)>,
+    /// Quand le dernier « fait » est arrivé : il ne reste pas à l'écran jusqu'à la lecture suivante.
+    fait_le: Instant,
+    /// Actualisation automatique d'un routeur déjà connecté : rien à montrer, sauf si elle échoue.
+    discret: bool,
+    /// Commandes envoyées et pas encore terminées, dans l'ordre.
+    attente: VecDeque<Action>,
+}
+
+fn fabriquer(genre: &str, ip: &str) -> Box<dyn Routeur> {
+    match genre {
+        "livebox" => Box::new(livebox::Livebox::new(ip)),
+        "openwrt" => Box::new(openwrt::OpenWrt::new(ip)),
+        "freebox" => Box::new(freebox::Freebox::new(ip)),
+        "sfr" => Box::new(sfr::Sfr::new(ip)),
+        "upnp" => Box::new(upnp::Upnp::new(ip)),
+        _ => Box::new(miwifi::MiWifi::new(ip)),
+    }
+}
+
+/// Les box portent souvent le téléphone : prudence avant de les redémarrer ou de les analyser.
+fn est_box(genre: &str) -> bool { matches!(genre, "livebox" | "freebox" | "sfr") }
+
+/// Nom d'utilisateur d'usine ; None si ce routeur n'en demande pas.
+fn utilisateur_usine(genre: &str) -> Option<&'static str> { match genre { "openwrt" => Some("root"), "freebox" | "upnp" => None, _ => Some("admin") } }
+
+/// `principal` ne compte que pour OpenWrt : en réplique, il n'a que son Wi-Fi à régler.
+fn capacites(genre: &str, principal: bool) -> Capacites {
+    let tout = Capacites { canal: true, radio: false, clients: true, ports: true, parefeu: true, niveaux: false, local: true, renommer: true };
+    match genre {
+        "livebox" => Capacites { niveaux: true, ..tout },
+        "freebox" => tout,
+        "openwrt" if principal => Capacites { radio: true, ..tout },
+        "openwrt" => Capacites { canal: true, radio: true, local: true, renommer: true, ..Default::default() },
+        "upnp" => Capacites { ports: true, ..Default::default() },
+        _ => Capacites { local: true, ..Default::default() },
+    }
+}
+
+/// Dossier des réglages. RESEAU_DOSSIER sert aux essais, pour ne pas toucher aux vrais.
+fn dossier() -> Option<PathBuf> {
+    std::env::var_os("RESEAU_DOSSIER").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("ControleReseau")))
+}
+
+fn ecrire(nom: &str, v: &impl serde::Serialize) -> Res<()> {
+    let d = dossier().ok_or(tr("dossier des réglages introuvable", "settings folder not found"))?;
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    std::fs::write(d.join(nom), serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+fn lire_config() -> Vec<Config> {
+    dossier().and_then(|d| std::fs::read(d.join("routeurs.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn lire_noms() -> Noms { dossier().and_then(|d| std::fs::read(d.join("noms.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+
+impl Config {
+    fn de(t: &decouverte::Trouve) -> Option<Self> {
+        let genre = t.genre?;
+        Some(Self { id: format!("{genre}-{}", t.ip), genre: genre.into(), nom: t.nom.clone(), ip: t.ip.clone(), utilisateur: String::new() })
+    }
+
+    fn utilisateur(&self) -> String { if self.utilisateur.trim().is_empty() { utilisateur_usine(&self.genre).unwrap_or("").into() } else { self.utilisateur.trim().into() } }
+
+    /// Noms d'enregistrement à effacer : l'actuel, et celui de la première version de l'app.
+    fn cles(&self) -> Vec<&str> {
+        let ancienne = match self.genre.as_str() { "livebox" => "livebox", "openwrt" => "ax3000t", "miwifi" => "mi4a", _ => return vec![&self.id] };
+        vec![&self.id, ancienne]
+    }
+
+    fn mdp(&self) -> Option<String> { coffre(&self.id)?.get_password().ok() }
+    fn oublier_mdp(&self) { for c in self.cles() { if let Some(c) = coffre(c) { let _ = c.delete_credential(); } } }
+    fn oublier_cache(&self) { for c in self.cles() { if let Some(f) = chemin_cache(c) { let _ = std::fs::remove_file(f); } } }
+}
+
+/// Nouvelle place de l'élément `i` : il passe devant un voisin quand la souris dépasse le milieu de ce voisin.
+fn place_voulue(milieux: &[f32], i: usize, y: f32) -> usize {
+    let avant = milieux[..i].iter().filter(|m| y < **m).count();
+    let apres = milieux[i + 1..].iter().filter(|m| y > **m).count();
+    i - avant + apres
+}
+
+/// Pastille dessinée : le caractère « ● » manque dans la police d'egui.
+fn point(ui: &mut egui::Ui, c: Color32) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+    ui.painter().circle_filled(r.center(), 5.0, c);
+}
+
+/// Bouton qui modifie quelque chose : grisé pendant que l'appareil travaille.
+fn action(ui: &mut egui::Ui, libre: bool, t: impl Into<egui::WidgetText>) -> egui::Response {
+    ui.add_enabled(libre, egui::Button::new(t)).on_disabled_hover_text(tr("Disponible une fois l'appareil connecté", "Available once the device is connected"))
+}
+
+/// Ligne de la page Paramètres : nom et explication à gauche, réglage à droite.
+fn reglage(ui: &mut egui::Ui, nom: &str, aide: &str, f: impl FnOnce(&mut egui::Ui)) {
+    carte(ui, |ui| ui.horizontal(|ui| {
+        ui.vertical(|ui| { ui.spacing_mut().item_spacing.y = 2.0; ui.label(nom); ui.label(RichText::new(aide).small().weak()); });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), f);
+    }));
+}
+
+/// Largeur du texte le plus long d'une colonne, pour ne jamais couper une adresse.
+fn largeur<'a>(ui: &egui::Ui, style: egui::TextStyle, textes: impl Iterator<Item = &'a str>) -> f32 {
+    let police = style.resolve(ui.style());
+    ui.fonts_mut(|f| textes.map(|t| f.layout_no_wrap(t.to_owned(), police.clone(), Color32::WHITE).size().x).fold(0.0, f32::max)).ceil() + 8.0
+}
+
+/// Texte sélectionnable, à la ligne au-delà de `max`. Mis en forme d'avance : un tableau le centre dans sa ligne comme les autres cases.
+fn texte_long(ui: &mut egui::Ui, t: &str, max: f32) {
+    let (police, c) = (egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
+    let mut mise = egui::text::LayoutJob::simple(t.to_owned(), police, c, max);
+    // Même calage que les textes ordinaires, sinon 1 pixel d'écart avec la case voisine.
+    mise.sections[0].format.valign = ui.layout().vertical_align();
+    let g = ui.fonts_mut(|f| f.layout_job(mise));
+    ui.add(egui::Label::new(g).selectable(true));
+}
+
+/// Petit « Copié » à côté de ce qu'on vient de copier, pendant une seconde.
+fn copier(ui: &egui::Ui, pres_de: egui::Rect, valeur: &str) {
+    ui.ctx().copy_text(valeur.into());
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("copie"), (pres_de, Instant::now())));
+}
+
+fn montrer_copie(ctx: &egui::Context) {
+    const DUREE: Duration = Duration::from_secs(1);
+    let Some((r, quand)) = ctx.data(|d| d.get_temp::<(egui::Rect, Instant)>(egui::Id::unique("copie"))) else { return };
+    let Some(reste) = DUREE.checked_sub(quand.elapsed()) else { return };
+    ctx.request_repaint_after(reste);
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("copie")));
+    let g = p.layout_no_wrap(tr("Copié", "Copied").into(), egui::FontId::proportional(12.0), vert());
+    let taille = g.size() + egui::vec2(12.0, 6.0);
+    // À droite, ou à gauche s'il n'y a pas la place.
+    let droite = r.right() + 6.0 + taille.x < ctx.content_rect().right();
+    let coin = egui::pos2(if droite { r.right() + 6.0 } else { r.left() - 6.0 - taille.x }, r.center().y - taille.y / 2.0);
+    p.rect_filled(egui::Rect::from_min_size(coin, taille), 4, fond_bulle());
+    p.galley(coin + egui::vec2(6.0, 3.0), g, vert());
+}
+
+/// Texte entier au survol, copié d'un clic.
+fn copiable(ui: &mut egui::Ui, t: impl Into<RichText>, valeur: &str) {
+    if valeur.is_empty() { return; }
+    let l = ui.add(egui::Label::new(t.into()).selectable(false).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if l.clicked() { copier(ui, l.rect, valeur); }
+    l.on_hover_text(f!("{valeur}\nCliquer pour copier" => "{valeur}\nClick to copy"));
+}
+
+/// Dernière lecture gardée sur le PC (aucun mot de passe dedans), pour un affichage immédiat.
+fn chemin_cache(cle: &str) -> Option<PathBuf> { Some(dossier()?.join(format!("{cle}.json"))) }
+
+fn lire_cache(c: &Config) -> Option<Etat> { serde_json::from_slice(&std::fs::read(chemin_cache(&c.id)?).ok()?).ok() }
+
+/// Un cache raté n'empêche rien : l'app relit simplement la box.
+fn ecrire_cache(cle: &str, e: &Etat) { let _ = ecrire(&format!("{cle}.json"), e); }
+
+/// Le routeur a rejeté le mot de passe. À ne pas confondre avec une « connexion refusée » : routeur éteint ou qui redémarre.
+fn mdp_refuse(x: &str) -> bool { (x.starts_with("Mot de passe") && x.contains("refusé")) || x.starts_with("Password rejected") }
+
+fn coffre(cle: &str) -> Option<keyring::Entry> { keyring::Entry::new(&std::env::var("RESEAU_COFFRE").unwrap_or(SERVICE.into()), cle).ok() }
+
+/// Page web d'un appareil : la première adresse qui répond, parmi les ports habituels.
+fn page_web(ip: std::net::Ipv4Addr) -> Option<String> {
+    let essais: Vec<_> = [80, 443, 8080, 8443, 8123, 8006, 8081, 8090, 5000, 9090].into_iter()
+        .map(|p| (p, thread::spawn(move || std::net::TcpStream::connect_timeout(&(ip, p).into(), Duration::from_millis(2500)).is_ok()))).collect();
+    let ouverts: Vec<u16> = essais.into_iter().filter_map(|(p, t)| t.join().unwrap_or(false).then_some(p)).collect();
+    ouverts.first().map(|p| match p { 80 => format!("http://{ip}/"), 443 => format!("https://{ip}/"), 8443 | 8006 => format!("https://{ip}:{p}/"), _ => format!("http://{ip}:{p}/") })
+}
+
+fn il_y_a(s: u64) -> String {
+    match s { 0..=59 => f!("il y a {s} s" => "{s} s ago"), 60..=3599 => f!("il y a {} min" => "{} min ago", s / 60), 3600..=86399 => f!("il y a {} h" => "{} h ago", s / 3600), _ => f!("il y a {} j" => "{} d ago", s / 86400) }
+}
+
+/// Fil d'un appareil : une commande passe toujours avant l'étape de lecture suivante.
+/// Sans rien à faire, il relit l'appareil tout seul, ou retente une connexion ratée.
+fn travailler(mut r: Box<dyn Routeur>, rx: Receiver<Cmd>, tx: Sender<Evt>, mut courant: Option<Etat>, mut intervalle: Duration, reveiller: impl Fn(), horloge: impl Fn() -> SystemTime) {
+    let mut lecture: Option<(usize, Etat)> = None;
+    let mut connecte = false;
+    let mut reessai: Option<(String, String)> = None;
+    let mut prochaine = Instant::now() + intervalle;
+    // Sortie de veille : essais ratés à passer sous silence, le temps que le réseau du PC revienne.
+    let mut patience = 0;
+    loop {
+        let cmd = if lecture.is_some() {
+            match rx.try_recv() { Ok(c) => Some(c), Err(TryRecvError::Empty) => None, Err(_) => return }
+        } else {
+            let avant = horloge();
+            let recu = rx.recv_timeout(prochaine.saturating_duration_since(Instant::now()).min(PAS));
+            // Une attente de quelques secondes qui en a duré bien plus : le PC dormait.
+            if horloge().duration_since(avant).is_ok_and(|d| d > PAS + Duration::from_secs(20)) {
+                patience = ESSAIS;
+                prochaine = Instant::now() + REPRISE;
+            }
+            match recu {
+                Ok(c) => Some(c),
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) if Instant::now() < prochaine => continue,
+                Err(RecvTimeoutError::Timeout) => {
+                    prochaine = Instant::now() + intervalle;
+                    let c = if connecte { Some(Cmd::Lire) } else { reessai.take().map(|(u, m)| Cmd::Connecter(u, m)) };
+                    if c.is_none() { continue; }
+                    if tx.send(Evt::Debut).is_err() { return; }
+                    reveiller();
+                    c
+                }
+            }
+        };
+        let e = match cmd {
+            Some(Cmd::Connecter(u, m)) => {
+                prochaine = Instant::now() + intervalle;
+                r.utilisateur(&u);
+                let x = r.connecter(&m);
+                if let (Ok(()), Some(j)) = (&x, r.jeton()) { let _ = tx.send(Evt::Jeton(j)); }
+                connecte = x.is_ok();
+                // Appareil injoignable : on réessaiera. Un mot de passe refusé, jamais.
+                reessai = x.as_ref().is_err_and(|x| !mdp_refuse(x) && (r.sans_mdp() || !m.is_empty())).then_some((u, m));
+                Evt::Connecte(x)
+            }
+            Some(Cmd::Intervalle(d)) => { intervalle = d; prochaine = Instant::now() + d; continue }
+            Some(Cmd::Lire) => { prochaine = Instant::now() + intervalle; lecture = Some((0, Etat::default())); continue }
+            Some(Cmd::Agir(a)) => {
+                let resultat = r.agir(&a);
+                // Un renommage refusé ne doit pas être affiché ; le reste est relu même après une erreur.
+                let relire = resultat.is_ok() || !matches!(a, Action::Renommer(..));
+                let _ = tx.send(Evt::Fait(resultat));
+                reveiller();
+                if relire {
+                    if let Some(e) = &mut courant { let _ = r.relire(&a, e); }
+                    // La lecture en cours a pu passer avant la commande : on la corrige aussi.
+                    if let Some((n, e)) = lecture.as_mut().filter(|(n, _)| *n > 0) {
+                        let deja = std::mem::take(&mut e.avertissements);
+                        if *n < r.etapes() { let _ = r.relire(&a, e); }
+                        e.avertissements.splice(0..0, deja);
+                    }
+                }
+                Evt::Relu(courant.clone())
+            }
+            None => {
+                let Some((mut n, mut e)) = lecture.take() else { continue };
+                let avant = horloge();
+                match r.lire_etape(n, &mut e) {
+                    Err(x) => {
+                        // Le PC s'est endormi pendant la lecture.
+                        if horloge().duration_since(avant).is_ok_and(|d| d > Duration::from_secs(180)) { patience = ESSAIS; }
+                        Evt::Etat(Err(x))
+                    }
+                    Ok(()) => {
+                        n += 1;
+                        if n == r.etapes() { courant = Some(e.clone()); Evt::Etat(Ok(e)) }
+                        else { lecture = Some((n, e.clone())); Evt::Partiel(e) }
+                    }
+                }
+            }
+        };
+        match &e {
+            // Un mot de passe refusé se dit tout de suite.
+            Evt::Connecte(Err(x)) | Evt::Etat(Err(x)) if patience > 0 && !mdp_refuse(x) => { patience -= 1; prochaine = Instant::now() + REPRISE; continue }
+            Evt::Connecte(_) | Evt::Etat(_) => patience = 0,
+            _ => {}
+        }
+        if tx.send(e).is_err() { return }
+        reveiller();
+    }
+}
+
+/// Plus longue attente d'un coup : c'est aussi le délai pour remarquer une sortie de veille.
+const PAS: Duration = Duration::from_secs(5);
+const ESSAIS: u32 = 8;
+#[cfg(not(test))]
+const REPRISE: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const REPRISE: Duration = Duration::from_millis(30);
+
+impl Fiche {
+    fn new(c: Config, intervalle: Duration, ctx: &egui::Context) -> Self {
+        let (tx, rx_cmd) = channel::<Cmd>();
+        let (tx_evt, rx) = channel();
+        let ctx = ctx.clone();
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut cache = lire_cache(&c);
+        // Essais : fausse clé Wi-Fi, pour voir le QR code sans routeur.
+        #[cfg(debug_assertions)]
+        if let (Ok(k), Some(e)) = (std::env::var("RESEAU_CLE"), &mut cache) { for r in &mut e.radios { r.cle = Some(Secret(k.clone())); } }
+        let depart = cache.clone();
+        let routeur = fabriquer(&c.genre, &c.ip);
+        // Un fil par routeur : une box lente ne bloque ni la fenêtre ni les autres.
+        thread::spawn(move || travailler(routeur, rx_cmd, tx_evt, depart, intervalle, || ctx.request_repaint(), SystemTime::now));
+        let mut f = Self { c, tx, rx, connecte: false, occupe: false, mdp: String::new(),
+            retenir: true, ancien: cache.is_some(), etat: cache, lu: None, message: None, fait_le: Instant::now(), discret: false, attente: VecDeque::new() };
+        // Essais : RESEAU_MDP connecte la Livebox, ou un faux routeur de ce PC, sans rien enregistrer.
+        let essai = std::env::var("RESEAU_MDP").ok().filter(|_| f.c.genre == "livebox" || f.c.ip.starts_with("127."));
+        f.retenir = essai.is_none();
+        if let Some(m) = essai.or_else(|| f.c.mdp()).or_else(|| (f.c.genre == "upnp").then(String::new)) { f.mdp = m; f.connecter(); }
+        f
+    }
+
+    fn connecter(&mut self) { self.envoyer(Cmd::Connecter(self.c.utilisateur(), self.mdp.clone())); }
+
+    fn capacites(&self) -> Capacites { capacites(&self.c.genre, self.etat.as_ref().is_some_and(|e| e.principal)) }
+
+    fn envoyer(&mut self, c: Cmd) {
+        if let Cmd::Agir(a) = &c {
+            noter(Niveau::Info, &self.c.nom, f!("Demande : {}" => "Request: {}", a.titre()));
+            if let Some(e) = &mut self.etat { a.anticiper(e); }
+            self.attente.push_back(a.clone());
+        } else {
+            self.occupe = true;
+            self.discret = false;
+            if self.message.as_ref().is_some_and(|m| m.0) { self.message = None; }
+        }
+        let _ = self.tx.send(c);
+    }
+
+    /// Vrai si une modification peut être envoyée ou mise en file d'attente.
+    fn libre(&self) -> bool { self.etat.is_some() && (self.connecte || (self.occupe && self.ancien)) }
+
+    /// Occupé, et l'utilisateur doit le savoir.
+    fn travaille(&self) -> bool { self.occupe && !self.discret }
+
+    /// Couleur et mot pour dire où en est l'appareil.
+    fn situation(&self) -> (Color32, &'static str) {
+        if self.travaille() { (orange(), if self.connecte { tr("lecture en cours", "reading") } else { tr("connexion…", "signing in…") }) }
+        else if self.connecte { (vert(), tr("connecté", "connected")) }
+        else { (encre(160), tr("non connecté", "not connected")) }
+    }
+
+    /// Vrai si rien n'est en cours : exigé pour redémarrer.
+    fn repos(&self) -> bool { self.connecte && !self.occupe && self.attente.is_empty() }
+
+    /// Affiche l'état lu, avec par-dessus les modifications encore en attente.
+    fn afficher(&mut self, mut e: Etat) {
+        for a in &self.attente { a.anticiper(&mut e); }
+        self.etat = Some(e);
+    }
+
+    fn recevoir(&mut self) {
+        if self.message.as_ref().is_some_and(|m| m.0) && self.fait_le.elapsed() > Duration::from_secs(6) { self.message = None; }
+        while let Ok(e) = self.rx.try_recv() {
+            if matches!(e, Evt::Connecte(_) | Evt::Etat(_)) { (self.occupe, self.discret) = (false, false); }
+            match e {
+                Evt::Debut => if !self.occupe { (self.occupe, self.discret) = (true, self.connecte); },
+                Evt::Jeton(j) => self.mdp = j,
+                // Seulement au premier chargement : ensuite on garde l'ancien état complet à l'écran.
+                Evt::Partiel(s) => if self.lu.is_none() && !self.ancien { self.afficher(s); },
+                Evt::Connecte(Ok(())) => {
+                    self.connecte = true;
+                    self.message = None;
+                    noter(Niveau::Ok, &self.c.nom, tr("Connecté", "Connected"));
+                    if self.retenir && !self.mdp.is_empty() {
+                        if let Some(Err(x)) = coffre(&self.c.id).map(|c| c.set_password(&self.mdp)) {
+                            noter(Niveau::Erreur, &self.c.nom, f!("Mot de passe non enregistré : {x}" => "Password not saved: {x}"));
+                        }
+                    }
+                    self.mdp.clear();
+                    self.envoyer(Cmd::Lire);
+                }
+                Evt::Connecte(Err(x)) => {
+                    self.connecte = false;
+                    noter(Niveau::Erreur, &self.c.nom, &x);
+                    // Un mot de passe refusé est oublié, pour ne pas le renvoyer au prochain lancement.
+                    if mdp_refuse(&x) { self.c.oublier_mdp(); self.mdp.clear(); }
+                    self.message = Some((false, x));
+                }
+                Evt::Etat(Ok(s)) => {
+                    noter(Niveau::Info, &self.c.nom, f!("Lecture terminée, {} appareil(s) connecté(s)" => "Read finished, {} device(s) connected", s.clients.iter().filter(|c| c.actif).count()));
+                    for a in &s.avertissements { noter(Niveau::Attention, &self.c.nom, f!("Lecture partielle : {a}" => "Partial read: {a}")); }
+                    ecrire_cache(&self.c.id, &s); self.ancien = false; self.afficher(s); self.lu = Some(Instant::now());
+                    // Tout va bien de nouveau : ni l'erreur d'avant ni le dernier « fait » n'ont de raison de rester.
+                    self.message = None;
+                }
+                Evt::Etat(Err(x)) => { noter(Niveau::Erreur, &self.c.nom, &x); self.message = Some((false, x)); }
+                Evt::Fait(r) => {
+                    let titre = self.attente.pop_front().map(|a| a.titre()).unwrap_or_default();
+                    let (ok, m) = match r { Ok(_) => (true, f!("{titre} : fait" => "{titre}: done")), Err(x) => (false, f!("{titre} : {x}" => "{titre}: {x}")) };
+                    noter(if ok { Niveau::Ok } else { Niveau::Erreur }, &self.c.nom, &m);
+                    self.message = Some((ok, m));
+                    self.fait_le = Instant::now();
+                }
+                Evt::Relu(s) => if let Some(s) = s { ecrire_cache(&self.c.id, &s); self.afficher(s); },
+            }
+        }
+    }
+}
+
+#[derive(PartialEq, Clone, Debug)]
+enum Page { Accueil, Decouverte, Carte, Journal, Analyse, Reglages, Routeur(String, Onglet) }
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Onglet { Resume, Appareils, Wifi, Ports, Parefeu, Dhcp }
+
+struct Demande { fiche: usize, action: Action, texte: String, mot: Option<&'static str>, saisie: String }
+
+/// Renommage en cours, et sur quels routeurs l'enregistrer.
+struct Renommage { mac: String, ancien: String, nom: String, cibles: Vec<(usize, bool)> }
+
+/// Noms gardés par l'app, pour les routeurs qui ne savent pas en enregistrer : routeur, puis adresse MAC.
+type Noms = HashMap<String, HashMap<String, String>>;
+
+struct App {
+    fiches: Vec<Fiche>,
+    page: Page,
+    /// Pages d'avant et d'après, comme dans un navigateur.
+    avant: Vec<Page>,
+    apres: Vec<Page>,
+    recherche: decouverte::Recherche,
+    /// Adresse tapée dans Découverte, et réponse attendue.
+    ajout: String,
+    ajout_rx: Option<Receiver<Res<decouverte::Trouve>>>,
+    ajout_erreur: Option<String>,
+    /// Routeur à retirer, en attente de confirmation.
+    retrait: Option<usize>,
+    /// Routeur tenu à la souris : la liste où il a été pris (menu ou accueil), et son identifiant.
+    tenu: Option<(&'static str, String)>,
+    reglages: Reglages,
+    barre: barre::Barre,
+    /// Journal : seulement les problèmes.
+    problemes: bool,
+    /// Dernier journal téléchargé, ou l'erreur.
+    telecharge: Option<Res<PathBuf>>,
+    fenetre: isize,
+    /// Fond de Windows réellement affiché.
+    mica: bool,
+    /// Thème clair posé, None avant la première image.
+    theme: Option<bool>,
+    /// Recherche de la page web d'un appareil : son IP, et la réponse (None = aucune page).
+    page_rx: Option<(String, Receiver<Option<String>>)>,
+    sans_page: Option<String>,
+    #[cfg(debug_assertions)]
+    gestes: usize,
+    filtre: String,
+    demande: Option<Demande>,
+    /// Fiche ouverte : appareil, IP à réserver.
+    detail: Option<(Client, String)>,
+    renommer: Option<Renommage>,
+    noms: Noms,
+    maj: maj::Maj,
+    /// Réseau Wi-Fi dont le QR code est affiché.
+    qr: Option<String>,
+    /// Onglet Appareils : carte au lieu de la liste.
+    en_carte: bool,
+    /// Image du QR code enregistrée, ou l'erreur.
+    qr_image: Option<Res<PathBuf>>,
+    partage: partage::Partage,
+    partage_rx: Option<Receiver<Res<partage::Envoi>>>,
+    hors_ligne: bool,
+    regle: NouvelleRegle,
+    dmz: String,
+    reserve: (String, String),
+    analyses: nmap::Analyses,
+    /// nmap trouvé sur le PC.
+    nmap: bool,
+    /// IP ou nom tapé dans la page Analyse.
+    cible: String,
+    complet: bool,
+    /// IP du résultat affiché.
+    vue: String,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let ctx = &cc.egui_ctx;
+        installer(ctx);
+        let reglages = Reglages::lire();
+        langue::choisir(reglages.langue);
+        journal::ouvrir(reglages.garder_journal);
+        noter(Niveau::Info, "App", f!("Démarrage, version {}" => "Starting, version {}", env!("CARGO_PKG_VERSION")));
+        let args: Vec<String> = std::env::args().collect();
+        if let [_, a, bilan] = &args[..] { if a == "--apres-maj" {
+            if bilan == "ok" { noter(Niveau::Ok, "App", tr("Mise à jour installée", "Update installed")); } else { noter(Niveau::Erreur, "App", f!("Mise à jour non installée ({bilan}) : l'ancienne version reste en place" => "Update not installed ({bilan}): the old version stays in place")); }
+        } }
+        let fenetre = fenetre(cc);
+        let fiches = lire_config().into_iter().map(|c| Fiche::new(c, reglages.intervalle(), ctx)).collect();
+        let analyses = nmap::Analyses::new(reglages.garder_analyses);
+        let mut a = Self { fiches, page: Page::Accueil, avant: vec![], apres: vec![], recherche: Default::default(), ajout: String::new(), ajout_rx: None, ajout_erreur: None, retrait: None, tenu: None, mica: false, theme: None, fenetre, barre: Default::default(), problemes: false, telecharge: None, page_rx: None, sans_page: None,
+            #[cfg(debug_assertions)]
+            gestes: 0,
+            filtre: String::new(), demande: None, detail: None, renommer: None, noms: lire_noms(), maj: maj::Maj::new(), qr: None, en_carte: false, qr_image: None, partage: Default::default(), partage_rx: None, hors_ligne: reglages.hors_ligne, reglages, dmz: String::new(), reserve: Default::default(),
+            regle: NouvelleRegle { proto: "TCP".into(), ..Default::default() },
+            analyses, nmap: nmap::trouver().is_some(), cible: String::new(), complet: false, vue: String::new() };
+        maj::ranger();
+        if a.reglages.maj { let c = ctx.clone(); a.maj.chercher(move || c.request_repaint()); }
+        // Version de test : ouvre la page Analyse et lance une analyse.
+        #[cfg(debug_assertions)]
+        if let Ok(ip) = std::env::var("RESEAU_ANALYSE") { a.analyser_ip(&ip, false); }
+        a.page_ouverte();
+        a
+    }
+
+    fn aller(&mut self, p: Page) {
+        if p == self.page { return; }
+        self.apres.clear();
+        self.avant.push(std::mem::replace(&mut self.page, p));
+        self.page_ouverte();
+    }
+
+    fn reculer(&mut self) { if let Some(p) = self.avant.pop() { self.apres.push(std::mem::replace(&mut self.page, p)); self.page_ouverte(); } }
+    fn avancer(&mut self) { if let Some(p) = self.apres.pop() { self.avant.push(std::mem::replace(&mut self.page, p)); self.page_ouverte(); } }
+
+    fn page_ouverte(&mut self) { self.filtre.clear(); self.telecharge = None; self.qr = None; self.qr_image = None; }
+
+    /// Boutons latéraux de la souris, ou Alt + flèches. Une fenêtre ouverte se ferme d'abord.
+    fn historique(&mut self, ctx: &egui::Context) {
+        let (recule, avance) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft)),
+            i.pointer.button_pressed(egui::PointerButton::Extra2) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowRight))));
+        if self.demande.is_some() || self.detail.is_some() || self.renommer.is_some() || self.retrait.is_some() {
+            if recule { if self.demande.is_some() { self.demande = None; } else { self.detail = None; self.renommer = None; self.retrait = None; } }
+            return;
+        }
+        if recule { self.reculer(); } else if avance { self.avancer(); }
+    }
+
+    /// Routeur de la page affichée.
+    fn choisi(&self) -> Option<usize> { let Page::Routeur(id, _) = &self.page else { return None }; self.fiches.iter().position(|f| f.c.id == *id) }
+    /// Routeur à qui vont les commandes : celui de la page, sinon la box.
+    fn courant(&self) -> usize { self.choisi().or_else(|| self.boite_n()).unwrap_or(0) }
+
+    /// La box qui connaît les noms et les adresses : celle affichée, sinon une box, sinon un routeur principal, sinon celui qui en sait le plus. Aucune marque n'est obligatoire.
+    fn boite_n(&self) -> Option<usize> {
+        let gere = |f: &Fiche| f.capacites().clients;
+        self.choisi().filter(|i| gere(&self.fiches[*i])).or_else(|| self.fiches.iter().position(|f| gere(f) && est_box(&f.c.genre))).or_else(|| self.fiches.iter().position(gere))
+            .or_else(|| self.fiches.iter().position(|f| est_box(&f.c.genre))).or_else(|| self.fiches.iter().position(|f| f.capacites().local)).or_else(|| (!self.fiches.is_empty()).then_some(0))
+    }
+    fn boite(&self) -> Option<&Fiche> { self.boite_n().map(|i| &self.fiches[i]) }
+    fn boite_ip(&self) -> String { self.boite().map(|f| f.c.ip.clone()).unwrap_or_default() }
+    fn boite_libre(&self) -> bool { self.boite().is_some_and(Fiche::libre) }
+    fn sur_principal(&self) -> bool { self.fiches.get(self.courant()).is_some_and(|f| f.capacites().clients) }
+    fn clients(&self) -> impl Iterator<Item = &Client> { self.boite().and_then(|f| f.etat.as_ref()).into_iter().flat_map(|e| &e.clients) }
+
+    /// Appareils vus par ce routeur. Un nom ou une adresse qu'il ne connaît pas vient de la box.
+    fn clients_de(&self, i: usize) -> Vec<Client> {
+        let f = &self.fiches[i];
+        let Some(e) = &f.etat else { return vec![] };
+        let connus: HashMap<&str, &Client> = self.clients().map(|c| (c.mac.as_str(), c)).collect();
+        let noms = self.noms.get(&f.c.id);
+        e.clients.iter().cloned().map(|mut c| {
+            if let Some(b) = connus.get(c.mac.as_str()) {
+                // Certains routeurs donnent l'adresse MAC à la place du nom.
+                if c.nom.is_empty() || c.nom.eq_ignore_ascii_case(&c.mac) { c.nom = b.nom.clone(); }
+                if c.ip.is_empty() { c.ip = b.ip.clone(); }
+                if c.details.is_empty() { c.details = b.details.clone(); }
+            }
+            if let Some(n) = noms.and_then(|n| n.get(&c.mac)) { c.nom = n.clone(); }
+            c
+        }).collect()
+    }
+
+    /// Fenêtre de renommage : le routeur affiché est coché, les autres qui connaissent l'appareil sont proposés.
+    fn ouvrir_renommer(&mut self, c: &Client) {
+        let ici = self.courant();
+        let mut cibles = vec![(ici, true)];
+        cibles.extend((0..self.fiches.len()).filter(|i| *i != ici && self.fiches[*i].etat.as_ref().is_some_and(|e| e.clients.iter().any(|x| x.mac == c.mac))).map(|i| (i, false)));
+        self.renommer = Some(Renommage { mac: c.mac.clone(), ancien: c.nom.clone(), nom: c.nom.clone(), cibles });
+    }
+
+    fn enregistrer(&mut self) {
+        let l: Vec<&Config> = self.fiches.iter().map(|f| &f.c).collect();
+        if let Err(x) = ecrire("routeurs.json", &l) { self.ajout_erreur = Some(f!("Liste des routeurs non enregistrée : {x}" => "Router list not saved: {x}")); }
+    }
+
+    /// Déplace le routeur tenu à la souris. Menu et accueil montrent la même liste : l'ordre change des deux côtés à la fois.
+    fn deplacer(&mut self, ctx: &egui::Context, liste: &'static str, places: &[egui::Response]) {
+        if let Some(i) = places.iter().position(|r| r.drag_started_by(egui::PointerButton::Primary)) { self.tenu = Some((liste, self.fiches[i].c.id.clone())); }
+        let Some((_, id)) = self.tenu.as_ref().filter(|t| t.0 == liste) else { return };
+        let (souris, appuye) = ctx.input(|i| (i.pointer.interact_pos(), i.pointer.primary_down()));
+        if let (Some(p), Some(i)) = (souris, self.fiches.iter().position(|f| f.c.id == *id)) {
+            let milieux: Vec<f32> = places.iter().map(|r| r.rect.center().y).collect();
+            let vers = place_voulue(&milieux, i, p.y);
+            if vers != i { let f = self.fiches.remove(i); self.fiches.insert(vers, f); ctx.request_repaint(); }
+        }
+        if appuye { ctx.set_cursor_icon(egui::CursorIcon::Grabbing); } else { self.tenu = None; self.enregistrer(); }
+    }
+    fn est_tenu(&self, id: &str) -> bool { self.tenu.as_ref().is_some_and(|t| t.1 == id) }
+
+    fn ajouter(&mut self, t: &decouverte::Trouve, ctx: &egui::Context) {
+        let Some(c) = Config::de(t) else { return };
+        let id = c.id.clone();
+        if !self.fiches.iter().any(|f| f.c.id == id) {
+            // Un routeur qu'on ajoute demande toujours ses identifiants : rien n'est repris d'avant.
+            if let Some(x) = coffre(&id) { let _ = x.delete_credential(); }
+            if let Some(x) = chemin_cache(&id) { let _ = std::fs::remove_file(x); }
+            noter(Niveau::Info, &c.nom, f!("Routeur ajouté ({})" => "Router added ({})", c.ip));
+            self.fiches.push(Fiche::new(c, self.reglages.intervalle(), ctx));
+            self.enregistrer();
+        }
+        self.aller(Page::Routeur(id, Onglet::Resume));
+    }
+
+    fn retirer(&mut self, i: usize) {
+        let f = self.fiches.remove(i);
+        f.c.oublier_mdp();
+        f.c.oublier_cache();
+        if self.noms.remove(&f.c.id).is_some() { let _ = ecrire("noms.json", &self.noms); }
+        self.barre.oublier(&f.c.id);
+        noter(Niveau::Info, &f.c.nom, tr("Routeur retiré, identifiants effacés", "Router removed, credentials erased"));
+        let garder = |p: &Page| !matches!(p, Page::Routeur(id, _) if *id == f.c.id);
+        self.avant.retain(garder);
+        self.apres.retain(garder);
+        if matches!(self.page, Page::Routeur(..)) && self.choisi().is_none() { self.page = Page::Accueil; }
+        self.enregistrer();
+    }
+
+    fn confirmer_retrait(&mut self, ctx: &egui::Context) {
+        let Some(f) = self.retrait.and_then(|i| self.fiches.get(i)) else { return };
+        let (mut oui, mut non) = (false, false);
+        let m = dialogue("retrait", ctx).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading(f!("Retirer « {} » ?" => "Remove \"{}\"?", f.c.nom));
+            ui.label(tr("L'app se déconnecte de ce routeur et efface ses identifiants enregistrés. Rien ne change sur le routeur lui-même.", "The app disconnects from this router and erases its saved credentials. Nothing changes on the router itself."));
+            ui.horizontal(|ui| { oui = ui.add(principal(tr("Retirer", "Remove"))).clicked(); non = ui.button(tr("Annuler", "Cancel")).clicked(); });
+        });
+        if oui { if let Some(i) = self.retrait.take() { self.retirer(i); } } else if non || m.should_close() { self.retrait = None; }
+    }
+
+    fn accueil(&mut self, ui: &mut egui::Ui) {
+        ui.heading(tr("Accueil", "Home"));
+        ui.add_space(4.0);
+        if self.fiches.is_empty() {
+            carte(ui, |ui| ui.vertical_centered(|ui| {
+                ui.add_space(30.0);
+                ui.label(icone(ic::ROUTEUR, 44.0).color(accent()));
+                ui.label(titre(tr("Aucun routeur pour l'instant", "No router yet")));
+                ui.label(RichText::new(tr("L'app cherche les box et les bornes de ton réseau, tu choisis celles à ajouter.", "The app looks for the routers and access points on your network, and you choose which ones to add.")).weak());
+                ui.add_space(6.0);
+                if ui.add(principal(tr("Chercher mes routeurs", "Find my routers"))).clicked() { self.aller(Page::Decouverte); }
+                ui.add_space(30.0);
+            }));
+            return;
+        }
+        let mut vers = None;
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            // Sans box ni routeur principal parmi les routeurs ajoutés, rien ne sait remplir ces tuiles.
+            if let Some(f) = self.boite().filter(|f| f.capacites().clients || est_box(&f.c.genre)) {
+                let id = f.c.id.clone();
+                let vide = Etat::default();
+                let e = f.etat.as_ref().unwrap_or(&vide);
+                let info = |k: &str| e.infos.iter().find(|i| i.0 == k).map_or("", |i| i.1.as_str());
+                let tuile = |ui: &mut egui::Ui, ic: &str, t: &str, valeur: &str, c: Color32, suite: &mut dyn FnMut(&mut egui::Ui)| {
+                    carte(ui, |ui| {
+                        ui.set_min_height(122.0);
+                        ui.horizontal(|ui| { ui.label(icone(ic, 16.0).color(accent())); ui.label(RichText::new(t).weak()); });
+                        ui.label(RichText::new(valeur).font(egui::FontId::new(22.0, gras())).color(c));
+                        suite(ui);
+                    });
+                };
+                let actifs: Vec<&Client> = e.clients.iter().filter(|c| c.actif).collect();
+                ui.columns(3, |col| {
+                    let etat = info("Internet");
+                    let etat_lu = champ(etat);
+                    tuile(&mut col[0], ic::MONDE, "Internet", if !etat.is_empty() { &etat_lu } else if f.lu.is_some() { tr("Inconnu", "Unknown") } else { tr("Lecture…", "Reading…") }, if etat == "Connecté" { vert() } else if etat.is_empty() { encre(160) } else { rouge() }, &mut |ui| {
+                        copiable(ui, info("Adresse IPv4"), info("Adresse IPv4"));
+                        copiable(ui, RichText::new(info("Adresse IPv6")).small().weak(), info("Adresse IPv6"));
+                    });
+                    let sans_fil = actifs.iter().filter(|c| c.lien.starts_with("Wi-Fi")).count();
+                    let t = if e.clients.is_empty() && f.lu.is_none() { tr("Lecture…", "Reading…").into() } else { f!("{} connectés" => "{} connected", actifs.len()) };
+                    tuile(&mut col[1], ic::APPAREILS, tr("Appareils", "Devices"), &t, encre(255), &mut |ui| {
+                        ui.label(f!("{sans_fil} en Wi-Fi sur la box, {} autres" => "{sans_fil} on the router's Wi-Fi, {} others", actifs.len() - sans_fil));
+                        if ui.link(tr("Voir la liste", "See the list")).clicked() { vers = Some(Page::Routeur(id.clone(), Onglet::Appareils)); }
+                    });
+                    let niveau = e.parefeu.as_ref().map_or(if f.lu.is_some() { tr("Inconnu", "Unknown") } else { tr("Lecture…", "Reading…") }, |p| match p.niveau4.as_str() { "Low" => tr("Faible", "Low"), "Medium" => tr("Moyen", "Medium"), "High" => tr("Élevé", "High"), "" => tr("Actif", "On"), _ => tr("Personnalisé", "Custom") });
+                    tuile(&mut col[2], ic::BOUCLIER, tr("Pare-feu", "Firewall"), niveau, if e.parefeu.as_ref().is_some_and(|p| p.niveau4 == "Low") { orange() } else { encre(255) }, &mut |ui| {
+                        ui.label(match e.regles.iter().filter(|r| r.active).count() { 1 => tr("1 port ouvert depuis Internet", "1 port open from the Internet").into(), n => f!("{n} ports ouverts depuis Internet" => "{n} ports open from the Internet") });
+                        if ui.link(tr("Voir les ports", "See the ports")).clicked() { vers = Some(Page::Routeur(id.clone(), Onglet::Ports)); }
+                    });
+                });
+                if let Some(ip) = e.parefeu.as_ref().and_then(|p| p.dmz.as_ref()) { ui.colored_label(orange(), f!("DMZ active : {ip} est entièrement exposé à Internet." => "DMZ on: {ip} is fully exposed to the Internet.")); }
+                ui.add_space(6.0);
+            }
+            ui.label(titre(tr("Mes routeurs", "My routers")));
+            let mut places = vec![];
+            for f in &self.fiches {
+                let vide = Etat::default();
+                let e = f.etat.as_ref().unwrap_or(&vide);
+                let r = carte_cliquable(ui, &f.c.id, |ui| { ui.horizontal(|ui| {
+                    logos::logo(ui, &f.c.genre, &f.c.nom);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(titre(&f.c.nom));
+                            copiable(ui, RichText::new(&f.c.ip).weak(), &f.c.ip);
+                            let (c, t) = f.situation();
+                            point(ui, c);
+                            ui.label(RichText::new(t).weak());
+                        });
+                        let duree = e.infos.iter().find(|i| i.0.starts_with("Allumé")).map(|i| f!("allumé depuis {}" => "up for {}", i.1));
+                        let modele = e.infos.iter().find(|i| i.0 == "Modèle").map(|i| i.1.clone());
+                        let l: Vec<String> = modele.into_iter().chain(duree).collect();
+                        if !l.is_empty() { ui.label(RichText::new(l.join("  ·  ")).weak()); }
+                        let wifi: Vec<String> = e.radios.iter().map(|r| if r.active { f!("{} canal {}" => "{} channel {}", r.bande.replace("GHz", " GHz"), r.canal) } else { f!("{} éteint" => "{} off", r.bande.replace("GHz", " GHz")) }).collect();
+                        if !wifi.is_empty() { let n = e.clients.iter().filter(|c| c.actif).count(); ui.label(f!("Wi-Fi {}  ·  {n} appareil{}" => "Wi-Fi {}  ·  {n} device{}", wifi.join("  ·  "), if n > 1 { "s" } else { "" })); }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(icone(ic::OUVRIR, 12.0).weak()); });
+                }); });
+                if r.clicked() { vers = Some(Page::Routeur(f.c.id.clone(), Onglet::Resume)); }
+                if self.est_tenu(&f.c.id) { ui.painter().rect_stroke(r.rect, 6, egui::Stroke::new(1.5_f32, accent()), egui::StrokeKind::Inside); }
+                places.push(r);
+            }
+            self.deplacer(ui.ctx(), "accueil", &places);
+        });
+        if let Some(p) = vers { self.aller(p); }
+    }
+
+    fn decouverte(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if !self.recherche.faite { let c = ctx.clone(); self.recherche.lancer(move || c.request_repaint()); }
+        ui.horizontal(|ui| {
+            ui.heading(tr("Découverte", "Discovery"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui.add_enabled(!self.recherche.encours(), egui::Button::new(tr("Chercher à nouveau", "Search again"))).clicked() {
+                let c = ctx.clone();
+                self.recherche.lancer(move || c.request_repaint());
+            });
+        });
+        ui.label(RichText::new(tr("Les box et routeurs trouvés sur ton réseau. Aucun mot de passe n'est envoyé pendant la recherche.", "Routers found on your network. No password is sent during the search.")).weak());
+        if self.recherche.encours() {
+            ui.add(egui::ProgressBar::new(self.recherche.faits as f32 / self.recherche.total.max(1) as f32).desired_height(4.0).fill(accent()));
+        }
+        ui.add_space(2.0);
+        let mut ajouter = None;
+        let (mut vers, mut retirer) = (None, None);
+        let bouton_retirer = |ui: &mut egui::Ui| ui.button(tr("Retirer", "Remove")).on_hover_text(tr("L'app s'en déconnecte et efface ses identifiants, sans rien changer sur le routeur", "The app disconnects and erases its credentials, without changing anything on the router")).clicked();
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if let Some(x) = &self.recherche.erreur { ui.colored_label(rouge(), x); }
+            for t in &self.recherche.trouves {
+                carte(ui, |ui| ui.horizontal(|ui| {
+                    logos::logo(ui, t.genre.unwrap_or(""), &format!("{} {}", t.nom, t.detail));
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| { ui.label(titre(&t.nom)); copiable(ui, RichText::new(&t.ip).weak(), &t.ip); });
+                        ui.label(RichText::new(&t.detail).weak());
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let deja = self.fiches.iter().enumerate().find(|(_, f)| f.c.ip == t.ip);
+                        match (deja, t.genre) {
+                            (Some((i, f)), _) => { if ui.button(tr("Ouvrir", "Open")).clicked() { vers = Some(Page::Routeur(f.c.id.clone(), Onglet::Resume)); } if bouton_retirer(ui) { retirer = Some(i); } ui.label(RichText::new(tr("Déjà ajouté", "Already added")).weak()); }
+                            (None, Some(_)) => if ui.add(principal(tr("Ajouter", "Add"))).clicked() { ajouter = Some(t.clone()); },
+                            (None, None) => { ui.hyperlink_to(tr("Ouvrir sa page", "Open its page"), format!("http://{}/", t.ip)); }
+                        }
+                    });
+                }));
+            }
+            // Ajoutés mais éteints ou pas encore vus : on doit pouvoir les retirer aussi.
+            for (i, f) in self.fiches.iter().enumerate().filter(|(_, f)| !self.recherche.trouves.iter().any(|t| t.ip == f.c.ip)) {
+                carte(ui, |ui| ui.horizontal(|ui| {
+                    logos::logo(ui, &f.c.genre, &f.c.nom);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| { ui.label(titre(&f.c.nom)); copiable(ui, RichText::new(&f.c.ip).weak(), &f.c.ip); });
+                        ui.label(RichText::new(if self.recherche.encours() { tr("Pas encore vu par la recherche", "Not seen by the search yet") } else { tr("Pas trouvé sur le réseau en ce moment", "Not found on the network right now") }).weak());
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(tr("Ouvrir", "Open")).clicked() { vers = Some(Page::Routeur(f.c.id.clone(), Onglet::Resume)); }
+                        if bouton_retirer(ui) { retirer = Some(i); }
+                        ui.label(RichText::new(tr("Déjà ajouté", "Already added")).weak());
+                    });
+                }));
+            }
+            if self.recherche.trouves.is_empty() && self.recherche.erreur.is_none() {
+                ui.label(if self.recherche.encours() { tr("Recherche en cours…", "Searching…") } else { tr("Aucun routeur trouvé. Vérifie que ce PC est bien relié à ta box.", "No router found. Check that this PC is connected to your router.") });
+            }
+            ui.add_space(8.0);
+            ui.label(titre(tr("Ajouter avec son adresse", "Add by address")));
+            carte(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let champ = ui.add(champ_texte(&mut self.ajout).hint_text("192.168.1.1").desired_width(180.0));
+                    let entree = champ.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let pret = self.ajout_rx.is_none() && !self.ajout.trim().is_empty();
+                    if (ui.add_enabled(pret, egui::Button::new(tr("Vérifier et ajouter", "Check and add"))).clicked() || entree) && pret {
+                        let (tx, rx) = channel();
+                        let (ip, c) = (self.ajout.trim().to_string(), ctx.clone());
+                        self.ajout_rx = Some(rx);
+                        self.ajout_erreur = None;
+                        thread::spawn(move || { let _ = tx.send(decouverte::verifier(&ip)); c.request_repaint(); });
+                    }
+                    if self.ajout_rx.is_some() { ui.spinner(); }
+                });
+                if let Some(x) = &self.ajout_erreur { ui.colored_label(rouge(), x); }
+                ui.label(RichText::new(tr("Réglables depuis l'app : Livebox, Freebox, box SFR, routeurs OpenWrt et Xiaomi (MiWiFi). Pour les autres marques (Bbox, TP-Link, ASUS, Netgear…), les ports seulement, si l'UPnP du routeur est activé.", "Managed by the app: Livebox, Freebox, SFR Box, OpenWrt and Xiaomi (MiWiFi) routers. For other brands (Bbox, TP-Link, ASUS, Netgear…), ports only, if UPnP is enabled on the router.")).weak());
+            });
+            // Prises CPL, répéteurs… : vus par la Livebox, mais sans page de réglage à piloter.
+            let l: Vec<&Client> = self.clients().filter(|c| { let d = |k: &str| c.details.iter().find(|x| x.0 == k).map_or("", |x| x.1.as_str());
+                !self.fiches.iter().any(|f| f.c.ip == c.ip) && (matches!(d("Type"), "HomePlug" | "SAH AP") || d("Fabricant").to_lowercase().contains("tp-link")) }).collect();
+            if !l.is_empty() {
+                ui.add_space(8.0);
+                ui.label(titre(tr("Autres équipements réseau vus par la box", "Other network equipment seen by the router")));
+                carte(ui, |ui| egui::Grid::new("equipements").num_columns(4).spacing([22.0, 8.0]).show(ui, |ui| for c in l {
+                    ui.horizontal(|ui| { point(ui, if c.actif { vert() } else { encre(160) }); ui.label(&c.nom); });
+                    copiable(ui, &c.ip, &c.ip);
+                    copiable(ui, RichText::new(&c.mac).monospace(), &c.mac);
+                    ui.label(RichText::new(champ(&c.lien)).weak());
+                    ui.end_row();
+                }));
+            }
+        });
+        if let Some(r) = self.ajout_rx.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.ajout_rx = None;
+            match r { Ok(t) => { self.ajout.clear(); ajouter = Some(t); } Err(x) => self.ajout_erreur = Some(x) }
+        }
+        if retirer.is_some() { self.retrait = retirer; }
+        if let Some(t) = ajouter { self.ajouter(&t, &ctx); } else if let Some(p) = vers { self.aller(p); }
+    }
+
+
+    fn page_journal(&mut self, ui: &mut egui::Ui) {
+        let (mut copier, mut vider) = (false, false);
+        ui.horizontal(|ui| {
+            ui.heading(tr("Journal", "Log"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                vider = ui.button(tr("Vider", "Clear")).clicked();
+                copier = ui.button(tr("Copier", "Copy")).on_hover_text(tr("Copie les lignes affichées", "Copies the lines shown")).clicked();
+                menu(ui, tr("Télécharger (.txt)", "Download (.txt)"), |ui| {
+                    for (m, t) in [(Some(5), tr("5 dernières minutes", "Last 5 minutes")), (Some(10), tr("10 dernières minutes", "Last 10 minutes")), (Some(30), tr("30 dernières minutes", "Last 30 minutes")), (Some(60), tr("Dernière heure", "Last hour")), (Some(1440), tr("Dernières 24 heures", "Last 24 hours")), (None, tr("Tout le journal", "Whole log"))] {
+                        if ui.button(t).clicked() { self.telecharge = Some(journal::telecharger(m, t)); ui.close(); }
+                    }
+                });
+            });
+        });
+        ui.label(RichText::new(tr("Connexions, lectures, modifications et erreurs. Aucun mot de passe n'y est écrit.", "Connections, reads, changes and errors. No password is ever written here.")).weak());
+        ui.horizontal(|ui| {
+            ui.add(champ_texte(&mut self.filtre).hint_text(tr("Rechercher", "Search")).desired_width(240.0));
+            if choix(ui, !self.problemes, true, tr("Tout", "All")).clicked() { self.problemes = false; }
+            if choix(ui, self.problemes, true, tr("Problèmes", "Problems")).clicked() { self.problemes = true; }
+        });
+        match &self.telecharge {
+            Some(Ok(f)) => { ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Enregistré :", "Saved:")).color(vert()));
+                if ui.button(tr("Ouvrir", "Open")).clicked() { let _ = std::process::Command::new("explorer").arg(f).spawn(); }
+                if ui.button(tr("Voir dans le dossier", "Show in folder")).clicked() {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", f.display())).spawn();
+                }
+                ui.add(egui::Label::new(f.display().to_string()).truncate());
+            }); }
+            Some(Err(x)) => { ui.label(RichText::new(f!("Pas de fichier : {x}" => "No file: {x}")).color(orange())); }
+            None => {}
+        }
+        if vider { journal::vider(); }
+        let q = self.filtre.to_lowercase();
+        let tout = journal::lignes();
+        let l: Vec<&journal::Ligne> = tout.iter().rev().filter(|l| !self.problemes || matches!(l.niveau, Niveau::Erreur | Niveau::Attention))
+            .filter(|l| q.is_empty() || format!("{} {} {}", l.date, l.source, l.texte).to_lowercase().contains(&q)).collect();
+        if copier { ui.ctx().copy_text(l.iter().map(|l| format!("{}  {}  {}\n", l.date, l.source, l.texte)).collect()); }
+        if l.is_empty() { ui.add_space(8.0); ui.label(RichText::new(tr("Rien à afficher.", "Nothing to show.")).weak()); return; }
+        let sources = largeur(ui, egui::TextStyle::Body, l.iter().map(|l| l.source.as_str()));
+        TableBuilder::new(ui).id_salt("journal").striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+            .column(Column::exact(180.0)).column(Column::exact(sources.clamp(80.0, 220.0)).clip(true)).column(Column::remainder().clip(true))
+            .body(|b| b.rows(29.0, l.len(), |mut row| {
+                let l = l[row.index()];
+                let c = match l.niveau { Niveau::Info => encre(160), Niveau::Ok => vert(), Niveau::Attention => orange(), Niveau::Erreur => rouge() };
+                row.col(|ui| { point(ui, c); ui.label(RichText::new(&l.date).weak()); });
+                row.col(|ui| { ui.label(&l.source); });
+                row.col(|ui| copiable(ui, if matches!(l.niveau, Niveau::Erreur | Niveau::Attention) { RichText::new(&l.texte).color(c) } else { RichText::new(&l.texte) }, &l.texte));
+            }));
+    }
+
+    fn page_reglages(&mut self, ui: &mut egui::Ui) {
+        ui.heading(tr("Paramètres", "Settings"));
+        ui.add_space(4.0);
+        let avant = self.reglages.clone();
+        let etat_maj = match &self.maj.etat {
+            maj::Suivi::Coupe => tr("Version compilée à la main : pas de mise à jour automatique.", "Built by hand: no automatic updates.").into(),
+            maj::Suivi::Rien => format!("App {}.", self.maj.pose.nom()),
+            maj::Suivi::Cherche => tr("Recherche d'une mise à jour…", "Checking for updates…").into(),
+            maj::Suivi::AJour => f!("À jour, {}." => "Up to date, {}.", self.maj.pose.nom()),
+            maj::Suivi::Telecharge(v, p) => f!("Téléchargement de la version {v} : {:.0} %" => "Downloading version {v}: {:.0}%", p * 100.0),
+            maj::Suivi::Prete(p) => f!("Version {} prête : le bouton est à gauche, au-dessus de Journal." => "Version {} ready: the button is on the left, above Log.", p.version),
+            maj::Suivi::Echec(x) => f!("Mise à jour impossible : {x}." => "Update failed: {x}."),
+        };
+        let (encours, prete, mut chercher) = (self.maj.encours(), matches!(self.maj.etat, maj::Suivi::Prete(_)), false);
+        let r = &mut self.reglages;
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.label(titre(tr("Routeurs", "Routers")));
+            reglage(ui, tr("Actualisation automatique", "Automatic refresh"), tr("« Jamais » : l'app relit un routeur quand tu cliques sur Actualiser.", "\"Never\": the app reads a router again when you click Refresh."), |ui| {
+                for (s, t) in [(0, tr("Jamais", "Never")), (900, "15 min"), (INTERVALLE, "5 min"), (180, "3 min")] {
+                    if choix(ui, r.actualisation == s, true, t).clicked() { r.actualisation = s; }
+                }
+            });
+            reglage(ui, tr("Appareils hors ligne", "Offline devices"), tr("Les afficher d'office dans la liste des appareils de la box.", "Always show them in the router's device list."), |ui| if bascule(ui, r.hors_ligne, true) { r.hors_ligne = !r.hors_ligne; });
+            ui.add_space(6.0);
+            ui.label(titre(tr("Apparence", "Appearance")));
+            reglage(ui, tr("Langue", "Language"), tr("« Système » suit la langue de Windows.", "\"System\" follows the Windows language."), |ui| {
+                for (l, t) in [(langue::Langue::Anglais, "English"), (langue::Langue::Francais, "Français"), (langue::Langue::Systeme, tr("Système", "System"))] {
+                    if choix(ui, r.langue == l, true, t).clicked() { r.langue = l; }
+                }
+            });
+            reglage(ui, tr("Thème", "Theme"), tr("« Système » suit le mode clair ou sombre de Windows.", "\"System\" follows the Windows light or dark mode."), |ui| {
+                for (a, t) in [(Apparence::Sombre, tr("Sombre", "Dark")), (Apparence::Clair, tr("Clair", "Light")), (Apparence::Systeme, tr("Système", "System"))] {
+                    if choix(ui, r.apparence == a, true, t).clicked() { r.apparence = a; }
+                }
+            });
+            reglage(ui, tr("Fond de la fenêtre", "Window background"), tr("Mica et Mica Alt prennent la teinte du fond d'écran (Windows 11). Simple : couleur unie, sans transparence.", "Mica and Mica Alt take the tint of the wallpaper (Windows 11). Plain: solid colour, no transparency."), |ui| {
+                for (f, t) in [(Fond::Simple, tr("Simple", "Plain")), (Fond::MicaAlt, "Mica Alt"), (Fond::Mica, "Mica")] {
+                    if choix(ui, r.fond == f, true, t).clicked() { r.fond = f; }
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(titre(tr("Journal et données", "Log and data")));
+            reglage(ui, tr("Garder le journal", "Keep the log"), tr("Le retrouver au prochain lancement. Coupé, le journal enregistré sur le PC est effacé.", "Find it again next time. When off, the log saved on this PC is erased."), |ui| if bascule(ui, r.garder_journal, true) { r.garder_journal = !r.garder_journal; });
+            reglage(ui, tr("Garder les analyses", "Keep scans"), tr("Les retrouver au prochain lancement. Coupé, les analyses enregistrées sur le PC sont effacées.", "Find them again next time. When off, the scans saved on this PC are erased."), |ui| if bascule(ui, r.garder_analyses, true) { r.garder_analyses = !r.garder_analyses; });
+            reglage(ui, tr("Dossier de l'app", "App folder"), tr("Liste des routeurs, dernières lectures, analyses et journal. Les mots de passe sont à part, dans Windows.", "Router list, last reads, scans and log. Passwords are kept separately, in Windows."), |ui| if ui.button(tr("Ouvrir", "Open")).clicked() {
+                if let Some(d) = dossier() { let _ = std::fs::create_dir_all(&d); let _ = std::process::Command::new("explorer").arg(d).spawn(); }
+            });
+            ui.add_space(6.0);
+            ui.label(titre(tr("À propos", "About")));
+            reglage(ui, &format!("{NOM} {}", env!("CARGO_PKG_VERSION")), &etat_maj, |ui| {
+                if ui.add_enabled(maj::possible() && !encours && !prete, egui::Button::new(tr("Chercher une mise à jour", "Check for updates"))).clicked() { chercher = true; }
+            });
+            if maj::possible() { reglage(ui, tr("Mises à jour automatiques", "Automatic updates"), tr("Au lancement, l'app regarde sur GitHub et prépare la nouvelle version. Rien ne s'installe sans ton clic.", "At startup, the app checks GitHub and prepares the new version. Nothing installs without your click."), |ui| if bascule(ui, r.maj, true) { r.maj = !r.maj; }); }
+            reglage(ui, "nmap", tr("Nécessaire seulement pour la page Analyser. Il n'est pas fourni avec l'app et n'a pas de lien avec elle : Nmap est une marque de Nmap Software LLC.", "Only needed for the Scan page. It is not shipped with the app nor affiliated with it: Nmap is a trademark of Nmap Software LLC."), |ui| {
+                ui.hyperlink_to("nmap.org", "https://nmap.org");
+                ui.label(RichText::new(if self.nmap { tr("installé", "installed") } else { tr("absent", "not found") }).weak());
+            });
+        });
+        if chercher { let c = ui.ctx().clone(); self.maj.chercher(move || c.request_repaint()); }
+        if self.reglages == avant { return; }
+        let r = self.reglages.clone();
+        if r.actualisation != avant.actualisation { for f in &self.fiches { let _ = f.tx.send(Cmd::Intervalle(r.intervalle())); } }
+        if r.hors_ligne != avant.hors_ligne { self.hors_ligne = r.hors_ligne; }
+        if r.fond != avant.fond { self.mica = poser_fond(self.fenetre, r.fond); }
+        if r.langue != avant.langue { langue::choisir(r.langue); }
+        if r.garder_journal != avant.garder_journal { journal::garder(r.garder_journal); }
+        if r.garder_analyses != avant.garder_analyses { self.analyses.garder(r.garder_analyses); }
+        if let Err(x) = ecrire("reglages.json", &r) { noter(Niveau::Erreur, "App", f!("Paramètres non enregistrés : {x}" => "Settings not saved: {x}")); }
+    }
+
+    /// Appareil connu de la Livebox à cette adresse, pour son nom et sa MAC.
+    fn connu(&self, ip: &str) -> Option<&Client> { self.clients().filter(|c| c.ip == ip).max_by_key(|c| c.actif) }
+
+    fn analyser(&mut self, c: &Client, complet: bool) {
+        // Les bornes ne connaissent pas le type : la Livebox oui.
+        let mut c = c.clone();
+        if let Some(l) = self.connu(&c.ip) { c.details = l.details.clone(); }
+        self.vue = c.ip.clone();
+        self.aller(Page::Analyse);
+        // Une box porte souvent le téléphone : analyse calme. Par prudence aussi pour .1 et .254, même pas encore ajoutées.
+        let livebox = self.fiches.iter().any(|f| est_box(&f.c.genre) && f.c.ip == c.ip);
+        self.analyses.ajouter(nmap::Cible::de(&c, complet, livebox));
+    }
+
+    fn analyser_ip(&mut self, ip: &str, complet: bool) {
+        let c = self.connu(ip).cloned().unwrap_or_else(|| Client {
+            ip: ip.into(), nom: self.fiches.iter().find(|f| f.c.ip == ip).map_or(String::new(), |f| f.c.nom.clone()), ..Default::default() });
+        self.analyser(&c, complet);
+    }
+
+    fn page_nmap(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading(tr("Analyser un appareil", "Scan a device"));
+            let n = self.analyses.resultats.len();
+            if n > 0 { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { menu(ui, tr("Tout vider", "Clear all"), |ui| {
+                if ui.button(RichText::new(f!("Effacer {}" => "Erase {}", if n == 1 { tr("le résultat", "the result").into() } else { f!("les {n} résultats" => "the {n} results") })).color(rouge())).clicked() { self.analyses.vider(); self.vue.clear(); ui.close(); }
+            }); }); }
+        });
+        if !self.nmap {
+            ui.label(tr("Il manque nmap sur ce PC.", "nmap is missing on this PC."));
+            ui.hyperlink_to(tr("Télécharger nmap", "Download nmap"), "https://nmap.org/download.html#windows");
+            if ui.button(tr("C'est installé", "It's installed")).clicked() { self.nmap = nmap::trouver().is_some(); }
+            return;
+        }
+        ui.label(RichText::new(tr("Cherche les ports ouverts et devine ce qu'est l'appareil. Rien n'est modifié dessus.", "Looks for open ports and guesses what the device is. Nothing is changed on it.")).weak());
+        let mut lancer = None;
+        ui.horizontal(|ui| {
+            let champ = ui.add(champ_texte(&mut self.cible).hint_text(tr("Adresse IP ou nom", "IP address or name")).desired_width(240.0));
+            let entree = champ.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let ip = self.cible.trim().to_string();
+            let valide = nmap::verifier_ip(&ip, self.connu(&ip).is_some());
+            let b = ui.add_enabled(valide.is_ok(), egui::Button::new(tr("Analyser", "Scan")));
+            if b.clicked() || (entree && valide.is_ok()) { lancer = Some(ip); }
+            if let Err(x) = valide { b.on_disabled_hover_text(x); }
+            ui.checkbox(&mut self.complet, tr("Analyse complète", "Full scan")).on_hover_text(tr("Environ 1 200 ports au lieu de 70, et plus de détails. Compter 40 s ou plus.", "About 1,200 ports instead of 70, and more details. Takes 40 s or more."));
+        });
+        let q = self.cible.trim().to_lowercase();
+        if !q.is_empty() && q.parse::<std::net::IpAddr>().is_err() {
+            let l: Vec<(String, String)> = self.clients()
+                .filter(|c| c.actif && nmap::verifier_ip(&c.ip, true).is_ok() && format!("{} {}", c.nom, c.ip).to_lowercase().contains(&q)).take(8).map(|c| (c.nom.clone(), c.ip.clone())).collect();
+            ui.horizontal_wrapped(|ui| {
+                if l.is_empty() { ui.label(RichText::new(tr("Aucun appareil connecté à ce nom.", "No connected device with this name.")).weak()); }
+                for (nom, ip) in l { if ui.button(format!("{nom}  ({ip})")).clicked() { lancer = Some(ip); } }
+            });
+        }
+        if let Some(ip) = lancer { let c = self.complet; self.analyser_ip(&ip, c); self.cible.clear(); }
+
+        if let Some(c) = &self.analyses.encours {
+            let (phase, f) = self.analyses.phase.clone();
+            let titre = f!("{} : {phase}" => "{}: {phase}", if c.nom.is_empty() { &c.ip } else { &c.nom });
+            let mut stop = false;
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(titre);
+                ui.add(egui::ProgressBar::new(f).desired_width(180.0).desired_height(6.0).fill(accent()));
+                if !self.analyses.attente.is_empty() { ui.label(f!("+ {} en attente" => "+ {} waiting", self.analyses.attente.len())); }
+                stop = ui.button(tr("Annuler", "Cancel")).clicked();
+            });
+            if stop { self.analyses.annuler(); }
+        }
+        ui.separator();
+        if self.vue.is_empty() || (!self.analyses.prevue(&self.vue) && !self.analyses.resultats.iter().any(|r| r.ip == self.vue)) {
+            if let Some(r) = self.analyses.resultats.first() { self.vue = r.ip.clone(); }
+        }
+        if self.analyses.resultats.is_empty() && self.analyses.encours.is_none() {
+            ui.label(tr("Aucune analyse pour l'instant. Le bouton « Analyser » est aussi à côté de chaque appareil dans les listes.", "No scan yet. The \"Scan\" button is also next to each device in the lists."));
+        }
+        let nom = |s: &Self, r: &nmap::Resultat| s.connu(&r.ip).filter(|c| c.mac == r.mac).map_or(if r.nom.is_empty() { r.ip.clone() } else { r.nom.clone() }, |c| c.nom.clone());
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if self.analyses.resultats.len() > 1 {
+                let l: Vec<(String, String)> = self.analyses.resultats.iter().map(|r| (r.ip.clone(), nom(self, r))).collect();
+                ui.horizontal_wrapped(|ui| for (ip, n) in l { if choix(ui, self.vue == ip, true, n).on_hover_text(&ip).clicked() { self.vue = ip; } });
+                ui.add_space(6.0);
+            }
+            let Some(r) = self.analyses.resultats.iter().find(|r| r.ip == self.vue).cloned() else { return };
+            let n = nom(self, &r);
+            self.resultat(ui, &r, &n);
+        });
+    }
+
+    fn resultat(&mut self, ui: &mut egui::Ui, r: &nmap::Resultat, nom: &str) {
+        ui.horizontal(|ui| {
+            ui.heading(nom);
+            copiable(ui, &r.ip, &r.ip);
+            let il_y_a = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()).saturating_sub(r.quand);
+            let t = self::il_y_a(il_y_a);
+            ui.label(RichText::new(f!("analyse {} en {} s, {t}" => "{} scan in {} s, {t}", if r.complet { tr("complète", "full") } else { tr("rapide", "quick") }, r.duree)).weak());
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&r.genre).size(20.0).color(if r.certitude.is_empty() { encre(160) } else { vert() }));
+            if !r.certitude.is_empty() { ui.label(RichText::new(&r.certitude).weak()); }
+        });
+        for i in &r.indices { ui.label(RichText::new(format!("- {i}")).weak()); }
+        if r.repond && std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs()).saturating_sub(r.quand) < 900 && self.connu(&r.ip).is_some_and(|c| !c.actif && c.mac == r.mac) {
+            ui.colored_label(orange(), tr("La box le croit hors ligne, mais il répond : il est bien allumé. Elle perd de vue les appareils discrets, ou reliés à un autre routeur.", "The router thinks it is offline, but it answers: it is on. The router loses sight of quiet devices, or of those behind another router."));
+        }
+        egui::Grid::new("identite").num_columns(2).spacing([20.0, 7.0]).show(ui, |ui| {
+            for (k, v) in [(tr("Fabricant", "Manufacturer"), &r.fabricant), (tr("Système", "System"), &r.systeme), (tr("Adresse MAC", "MAC address"), &r.mac)] {
+                if v.is_empty() { continue; }
+                ui.label(RichText::new(k).weak());
+                copiable(ui, v, v);
+                ui.end_row();
+            }
+        });
+        ui.add_space(6.0);
+        if r.ports.is_empty() {
+            ui.label(if r.repond { tr("L'appareil répond, mais aucun des ports testés n'est ouvert.", "The device answers, but none of the tested ports is open.") } else { tr("Aucune réponse : l'appareil est éteint, en veille, ou son pare-feu ignore les demandes.", "No answer: the device is off, asleep, or its firewall ignores requests.") });
+        } else {
+            ui.strong(f!("Ports ouverts ({})" => "Open ports ({})", r.ports.len()));
+            let max = (ui.available_width() - 420.0).max(250.0);
+            egui::Grid::new("ports_ouverts").num_columns(4).striped(true).spacing([18.0, 8.0]).show(ui, |ui| {
+                for p in &r.ports {
+                    ui.monospace(p.num.to_string());
+                    let role = nmap::role(p);
+                    ui.label(if !role.is_empty() { role } else if p.service.is_empty() { "inconnu" } else { &p.service });
+                    let l: Vec<&str> = std::iter::once(p.produit.as_str()).chain(p.infos.iter().map(String::as_str)).filter(|x| !x.is_empty()).collect();
+                    texte_long(ui, &l.join(", "), max);
+                    let hote = if r.ip.contains(':') { format!("[{}]", r.ip) } else { r.ip.clone() };
+                    if p.service.starts_with("http") {
+                        let s = if p.service.starts_with("https") || matches!(p.num, 443 | 8443 | 9443 | 8006) { "https" } else { "http" };
+                        ui.hyperlink_to(tr("Ouvrir", "Open"), format!("{s}://{hote}:{}/", p.num));
+                    } else { ui.label(""); }
+                    ui.end_row();
+                }
+            });
+        }
+        for t in r.ports.iter().filter_map(nmap::a_surveiller) { ui.colored_label(orange(), t); }
+        if r.calme { ui.label(RichText::new(tr("Analyse allégée sur une box : les ports du téléphone ne sont pas touchés.", "Light scan on an ISP router: the telephone ports are left alone.")).weak()); }
+        ui.add_space(8.0);
+        let libre = !self.analyses.prevue(&r.ip);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(libre, egui::Button::new(tr("Refaire", "Run again"))).clicked() { self.analyser_ip(&r.ip, r.complet); }
+            if !r.complet && ui.add_enabled(libre, egui::Button::new(tr("Analyse complète", "Full scan"))).clicked() { self.analyser_ip(&r.ip, true); }
+            if ui.button(tr("Effacer ce résultat", "Erase this result")).clicked() { self.analyses.resultats.retain(|x| x.ip != r.ip); self.analyses.enregistrer(); }
+        });
+    }
+
+    fn demander(&mut self, action: Action, texte: impl Into<String>) {
+        let mot = matches!(action, Action::Redemarrer).then_some("REDEMARRER");
+        self.demande = Some(Demande { fiche: self.courant(), action, texte: texte.into(), mot, saisie: String::new() });
+    }
+
+    fn confirmation(&mut self, ctx: &egui::Context) {
+        let Some(d) = &mut self.demande else { return };
+        let (mut oui, mut non) = (false, false);
+        let m = dialogue("confirmation", ctx).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.heading(&self.fiches[d.fiche].c.nom);
+            ui.label(&d.texte);
+            let pret = match d.mot {
+                Some(mot) => {
+                    ui.label(f!("Tape {mot} pour confirmer :" => "Type {mot} to confirm:"));
+                    ui.add(champ_texte(&mut d.saisie).desired_width(280.0));
+                    d.saisie.trim() == mot
+                }
+                None => true,
+            };
+            ui.horizontal(|ui| {
+                oui = ui.add_enabled(pret && if d.mot.is_some() { self.fiches[d.fiche].repos() } else { self.fiches[d.fiche].libre() }, principal(tr("Confirmer", "Confirm"))).clicked();
+                non = ui.button(tr("Annuler", "Cancel")).clicked();
+            });
+        });
+        if oui {
+            if let Some(d) = self.demande.take() { self.fiches[d.fiche].envoyer(Cmd::Agir(d.action)); }
+        } else if non || m.should_close() { self.demande = None; }
+    }
+
+    fn fiche_appareil(&mut self, ctx: &egui::Context) {
+        // La confirmation passe devant : une seule fenêtre à la fois.
+        if self.demande.is_some() { return; }
+        if self.renommer.is_some() { return; }
+        let Some((c, mut ip)) = self.detail.clone() else { return };
+        let gerer = self.sur_principal();
+        let libre = self.boite_libre();
+        let boite_ip = self.boite_ip();
+        let reservations = self.boite().and_then(|f| f.etat.as_ref()).map(|e| e.reservations.clone()).unwrap_or_default();
+        let reservee = reservations.iter().find(|r| r.mac == c.mac).map(|r| r.ip.clone());
+        let mut fermer = false;
+        let m = dialogue("appareil", ctx).show(ctx, |ui| {
+            ui.set_width(640.0);
+            ui.heading(if c.nom.is_empty() { tr("(sans nom)", "(no name)") } else { &c.nom });
+            let noms = largeur(ui, egui::TextStyle::Body, c.details.iter().map(|(k, _)| k.as_str()).chain([tr("Adresse MAC", "MAC address")]));
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                let mut ligne = |k: &str, v: &str, copiable: bool| if !v.is_empty() {
+                    // Hauteur connue d'avance : nom, bouton et valeur sont centrés sur la même ligne, même quand la valeur en prend deux.
+                    let police = egui::TextStyle::Body.resolve(ui.style());
+                    let haut = ui.fonts_mut(|f| f.layout(v.into(), police, Color32::WHITE, 400.0).size().y).max(29.0);
+                    let centre = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), haut), centre, |ui| {
+                        ui.set_min_height(haut);
+                        for (l, n) in [(noms, 0), (72.0, 1), (400.0, 2)] {
+                            ui.allocate_ui_with_layout(egui::vec2(l, haut), centre, |ui| {
+                                ui.set_min_size(egui::vec2(l, haut));
+                                match n {
+                                    0 => { ui.label(RichText::new(k).weak()); }
+                                    1 => if copiable {
+                                        let b = ui.small_button(tr("Copier", "Copy"));
+                                        if b.clicked() { copier(ui, b.rect, v); }
+                                    },
+                                    _ => { ui.add(egui::Label::new(v).selectable(true).wrap()); }
+                                }
+                            });
+                        }
+                    });
+                };
+                ligne(tr("État", "State"), if c.actif { tr("Connecté", "Connected") } else { tr("Hors ligne", "Offline") }, false);
+                ligne(tr("Adresse IP", "IP address"), &c.ip, true);
+                ligne(tr("Adresse MAC", "MAC address"), &c.mac, true);
+                ligne(tr("IP réservée", "Reserved IP"), reservee.as_deref().unwrap_or(tr("aucune", "none")), false);
+                ligne(tr("Liaison", "Link"), &champ(&c.lien), false);
+                if let Some(s) = c.signal { ligne("Signal", &format!("{s} dBm"), false); }
+                for (k, v) in &c.details { ligne(&champ(k), v, true); }
+            });
+            if gerer {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(tr("Réserver l'IP", "Reserve IP"));
+                    ui.add(champ_texte(&mut ip).desired_width(130.0));
+                    let prise = reservations.iter().any(|r| r.ip == ip.trim() && r.mac != c.mac);
+                    let ok = ip_voisine(ip.trim(), &boite_ip) && !prise && reservee.as_deref() != Some(ip.trim());
+                    if ui.add_enabled(libre && ok, egui::Button::new(tr("Réserver", "Reserve"))).clicked() {
+                        self.demander(Action::Reserver(c.mac.clone(), ip.trim().into()), f!("Donner toujours l'adresse {} à « {} » ? Effectif à sa prochaine connexion." => "Always give address {} to \"{}\"? Takes effect at its next connection.", ip.trim(), c.nom));
+                    }
+                    if prise { ui.colored_label(rouge(), tr("déjà réservée", "already reserved")); }
+                    if reservee.is_some() && action(ui, libre, tr("Supprimer la réservation", "Delete the reservation")).clicked() {
+                        self.demander(Action::Liberer(c.mac.clone()), f!("Supprimer l'adresse réservée de « {} » ?" => "Delete the reserved address of \"{}\"?", c.nom));
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui.button(tr("Renommer…", "Rename…")).clicked() { self.ouvrir_renommer(&c); }
+                if gerer {
+                    if action(ui, libre, if c.bloque { tr("Débloquer Internet", "Unblock Internet") } else { tr("Bloquer Internet", "Block Internet") }).clicked() { self.demander_blocage(&c); }
+                    if action(ui, libre, tr("Réveiller (Wake-on-LAN)", "Wake up (Wake-on-LAN)")).clicked() { self.demander(Action::Reveiller(c.mac.clone()), f!("Envoyer un signal de réveil à « {} » ?" => "Send a wake-up signal to \"{}\"?", c.nom)); }
+                }
+                if let Ok(ip) = c.ip.parse::<std::net::Ipv4Addr>() {
+                    if ui.add_enabled(self.page_rx.is_none(), egui::Button::new(tr("Ouvrir sa page web", "Open its web page"))).clicked() {
+                        let ((tx, rx), ctx) = (channel(), ui.ctx().clone());
+                        self.page_rx = Some((c.ip.clone(), rx));
+                        self.sans_page = None;
+                        thread::spawn(move || { let _ = tx.send(page_web(ip)); ctx.request_repaint(); });
+                    }
+                }
+                let ok = nmap::verifier_ip(&c.ip, true);
+                let b = ui.add_enabled(ok.is_ok(), egui::Button::new(tr("Analyser", "Scan")));
+                if b.clicked() { self.analyser(&c, false); fermer = true; }
+                if let Err(x) = ok { b.on_disabled_hover_text(x); }
+                fermer |= ui.button(tr("Fermer", "Close")).clicked();
+            });
+            if self.page_rx.as_ref().is_some_and(|p| p.0 == c.ip) { ui.horizontal(|ui| { ui.spinner(); ui.label(tr("Recherche de sa page web…", "Looking for its web page…")); }); }
+            if self.sans_page.as_ref() == Some(&c.ip) { ui.colored_label(orange(), tr("Aucune page web trouvée : cet appareil n'en a pas, ou il est éteint.", "No web page found: this device has none, or it is off.")); }
+        });
+        self.detail = if fermer || (self.demande.is_none() && m.should_close()) || self.demande.is_some() || self.renommer.is_some() { None } else { Some((c, ip)) };
+    }
+
+    /// Chaque routeur a ses propres noms : on choisit lesquels changer.
+    fn boite_renommer(&mut self, ctx: &egui::Context) {
+        let Some(r) = &mut self.renommer else { return };
+        let (mut ok, mut fin) = (false, false);
+        let m = dialogue("renommer", ctx).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.heading(f!("Renommer « {} »" => "Rename \"{}\"", if r.ancien.is_empty() { tr("sans nom", "no name") } else { &r.ancien }));
+            ui.label(RichText::new(&r.mac).weak());
+            let champ = ui.add(champ_texte(&mut r.nom).desired_width(430.0));
+            let entree = champ.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if !entree && !champ.has_focus() && ui.memory(|m| m.focused().is_none()) { champ.request_focus(); }
+            ui.add_space(4.0);
+            ui.label(tr("Changer le nom sur :", "Change the name on:"));
+            let mut pret = !r.nom.trim().is_empty();
+            for (i, oui) in &mut r.cibles {
+                let f = &self.fiches[*i];
+                let ecrit = f.capacites().renommer;
+                ui.horizontal(|ui| {
+                    ui.add_enabled(!ecrit || f.libre(), egui::Checkbox::new(oui, &f.c.nom)).on_disabled_hover_text(tr("Connecte d'abord ce routeur", "Connect this router first"));
+                    if !ecrit { ui.label(RichText::new(tr("ne sait pas le garder : nom visible dans l'app seulement", "cannot store it: name visible in the app only")).small().weak()); }
+                    else if f.c.genre == "openwrt" && !r.nom.trim().is_empty() {
+                        let n = nom_machine(&r.nom);
+                        if n != r.nom.trim() { ui.label(RichText::new(if n.is_empty() { tr("n'accepte que lettres, chiffres et tirets", "only accepts letters, digits and hyphens").into() } else { f!("sera écrit : {n}" => "will be written: {n}") }).small().weak()); }
+                    }
+                });
+                if *oui && ((ecrit && !f.libre()) || (f.c.genre == "openwrt" && nom_machine(&r.nom).is_empty())) { pret = false; }
+            }
+            pret &= r.cibles.iter().any(|c| c.1);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ok = ui.add_enabled(pret, principal(tr("Enregistrer", "Save"))).clicked() || (entree && pret);
+                fin = ui.button(tr("Annuler", "Cancel")).clicked();
+            });
+        });
+        if ok {
+            let Some(r) = self.renommer.take() else { return };
+            for (i, _) in r.cibles.into_iter().filter(|c| c.1) {
+                let (f, nom) = (&mut self.fiches[i], r.nom.trim().to_string());
+                if f.capacites().renommer {
+                    let nom = if f.c.genre == "openwrt" { nom_machine(&nom) } else { nom };
+                    f.envoyer(Cmd::Agir(Action::Renommer(r.mac.clone(), nom)));
+                } else {
+                    noter(Niveau::Ok, &f.c.nom, f!("Nom gardé dans l'app : {nom}" => "Name kept in the app: {nom}"));
+                    self.noms.entry(f.c.id.clone()).or_default().insert(r.mac.clone(), nom);
+                    if let Err(x) = ecrire("noms.json", &self.noms) { noter(Niveau::Erreur, "App", f!("Nom non enregistré : {x}" => "Name not saved: {x}")); }
+                }
+            }
+        } else if fin || m.should_close() { self.renommer = None; }
+    }
+
+    fn demander_blocage(&mut self, c: &Client) {
+        if c.bloque { self.demander(Action::Bloquer(c.mac.clone(), false), f!("Rendre l'accès Internet à « {} » ?" => "Give Internet access back to \"{}\"?", c.nom)); }
+        else { self.demander(Action::Bloquer(c.mac.clone(), true), f!("Couper l'accès Internet de « {} » ({}) ? Il restera joignable dans la maison." => "Cut Internet access for \"{}\" ({})? It will still be reachable at home.", c.nom, c.ip)); }
+    }
+
+    fn page_parefeu(&mut self, ui: &mut egui::Ui, e: &Etat) {
+        let Some(p) = &e.parefeu else { ui.label(tr("Lecture en cours…", "Reading…")); return };
+        let libre = self.boite_libre();
+        let niveaux = self.capacites().niveaux;
+        if niveaux { ui.strong(tr("Niveau de protection", "Protection level")); }
+        if niveaux { for (v6, nom, actuel) in [(false, "IPv4", &p.niveau4), (true, "IPv6", &p.niveau6)] {
+            ui.horizontal(|ui| {
+                ui.label(nom);
+                for (cle, texte) in [("Low", tr("Faible", "Low")), ("Medium", tr("Moyen", "Medium")), ("High", tr("Élevé", "High"))] {
+                    if choix(ui, actuel == cle, libre, texte).clicked() && actuel != cle {
+                        self.demander(Action::Parefeu(v6, cle.into()), f!("Passer le pare-feu {nom} au niveau {texte} ?{}" => "Set the {nom} firewall to {texte}?{}", match cle {
+                            "Low" => tr(" Ton réseau sera moins protégé.", " Your network will be less protected."), "High" => tr(" Certains jeux, VPN ou applications peuvent ne plus fonctionner.", " Some games, VPNs or applications may stop working."), _ => "" }));
+                    }
+                }
+                if actuel == "Custom" { ui.colored_label(orange(), tr("Personnalisé (réglé sur la page de la box ; choisir un niveau le remplacera)", "Custom (set on the router's page; choosing a level will replace it)")); }
+            });
+        }
+        ui.separator(); }
+        ui.strong(tr("Réponse au ping depuis Internet", "Answer pings from the Internet"));
+        ui.horizontal(|ui| {
+            ui.label("IPv4");
+            if bascule(ui, p.ping4, libre) { self.demander(Action::Ping(!p.ping4, p.ping6), tr("Changer la réponse au ping depuis Internet ?", "Change the answer to pings from the Internet?")); }
+            if !niveaux { return; }
+            ui.add_space(12.0);
+            ui.label("IPv6");
+            if bascule(ui, p.ping6, libre) { self.demander(Action::Ping(p.ping4, !p.ping6), tr("Changer la réponse au ping depuis Internet ?", "Change the answer to pings from the Internet?")); }
+        });
+        ui.separator();
+        ui.strong("UPnP");
+        ui.horizontal(|ui| {
+            if p.sans_upnp { ui.label(tr("Pas installé sur ce routeur (paquet miniupnpd).", "Not installed on this router (miniupnpd package).")); return; }
+            ui.label(tr("Les appareils peuvent ouvrir des ports tout seuls", "Devices can open ports by themselves"));
+            if bascule(ui, p.upnp, libre) {
+                self.demander(Action::Upnp(!p.upnp), if p.upnp { tr("Désactiver l'UPnP ? Les appareils ne pourront plus ouvrir de ports tout seuls : consoles, Sunshine et caméras peuvent ne plus marcher depuis l'extérieur.", "Disable UPnP? Devices will no longer open ports by themselves: consoles, Sunshine and cameras may stop working from outside.") } else { tr("Activer l'UPnP ? Les appareils pourront ouvrir des ports tout seuls.", "Enable UPnP? Devices will be able to open ports by themselves.") });
+            }
+        });
+        ui.separator();
+        ui.strong("DMZ");
+        ui.horizontal(|ui| match &p.dmz {
+            Some(ip) => {
+                ui.colored_label(orange(), f!("{ip} est entièrement exposé à Internet" => "{ip} is fully exposed to the Internet"));
+                if action(ui, libre, tr("Supprimer", "Delete")).clicked() { self.demander(Action::Dmz(None), tr("Supprimer la DMZ ?", "Delete the DMZ?")); }
+            }
+            None => {
+                ui.label(tr("Aucune. Exposer l'appareil :", "None. Expose the device:"));
+                ui.add(champ_texte(&mut self.dmz).hint_text("192.168.1.x").desired_width(130.0));
+                let ip = self.dmz.trim().to_string();
+                if ui.add_enabled(libre && ip_voisine(&ip, &self.boite_ip()), egui::Button::new(tr("Mettre en DMZ…", "Put in DMZ…"))).clicked() {
+                    self.demander(Action::Dmz(Some(ip.clone())), f!("Exposer {ip} à tout Internet ? Tous ses ports seront accessibles, c'est risqué : une simple redirection de port suffit presque toujours." => "Expose {ip} to the whole Internet? All its ports will be reachable, which is risky: a simple port forward is almost always enough."));
+                }
+            }
+        });
+    }
+
+    fn page_dhcp(&mut self, ui: &mut egui::Ui, e: &Etat) {
+        let libre = self.boite_libre();
+        let boite_ip = self.boite_ip();
+        ui.label(f!("Adresses distribuées : {}" => "Addresses handed out: {}", if e.plage_dhcp.is_empty() { tr("aucune", "none").to_string() } else { e.plage_dhcp.replace(" à ", tr(" à ", " to ")) }));
+        ui.horizontal(|ui| {
+            ui.label(tr("Nouvelle réservation", "New reservation"));
+            ui.add(champ_texte(&mut self.reserve.0).hint_text("AA:BB:CC:DD:EE:FF").desired_width(170.0));
+            ui.add(champ_texte(&mut self.reserve.1).hint_text("192.168.1.x").desired_width(130.0));
+            let (mac, ip) = (self.reserve.0.trim().replace('-', ":").to_uppercase(), self.reserve.1.trim().to_string());
+            let mac_ok = mac.split(':').count() == 6 && mac.split(':').all(|o| o.len() == 2 && u8::from_str_radix(o, 16).is_ok());
+            let prise = e.reservations.iter().any(|r| r.ip == ip || r.mac == mac);
+            if ui.add_enabled(libre && !e.plage_dhcp.is_empty() && mac_ok && ip_voisine(&ip, &boite_ip) && !prise, egui::Button::new(tr("Ajouter…", "Add…"))).clicked() {
+                self.demander(Action::Reserver(mac.clone(), ip.clone()), f!("Réserver {ip} pour {mac} ?" => "Reserve {ip} for {mac}?"));
+            }
+            if prise { ui.colored_label(rouge(), tr("adresse déjà réservée", "address already reserved")); }
+        });
+        let noms: HashMap<&str, &Client> = e.clients.iter().map(|c| (c.mac.as_str(), c)).collect();
+        // (nom, IP, MAC, connecté)
+        type Ligne = (String, String, String, bool);
+        let mut reserves: Vec<Ligne> = e.reservations.iter().map(|r| {
+            let c = noms.get(r.mac.as_str());
+            (c.map_or("(inconnu)".into(), |c| c.nom.clone()), r.ip.clone(), r.mac.clone(), c.is_some_and(|c| c.actif))
+        }).collect();
+        let mut libres: Vec<Ligne> = e.clients.iter().filter(|c| ip_voisine(&c.ip, &boite_ip) && !e.reservations.iter().any(|r| r.mac == c.mac))
+            .map(|c| (if c.nom.is_empty() { tr("(sans nom)", "(no name)").into() } else { c.nom.clone() }, c.ip.clone(), c.mac.clone(), c.actif)).collect();
+        let ordre = |l: &Ligne| l.1.parse::<std::net::Ipv4Addr>().map_or(u32::MAX, u32::from);
+        reserves.sort_by_key(ordre);
+        // Les appareils connectés d'abord.
+        libres.sort_by_key(|l| (!l.3, ordre(l)));
+        let haut = ui.available_height();
+        // Les deux listes côte à côte sans déborder, barres de défilement comprises.
+        let noms_max = ((ui.available_width() - 30.0) / 2.0 - 378.0).clamp(120.0, 180.0);
+        egui::ScrollArea::horizontal().show(ui, |ui| ui.horizontal_top(|ui| {
+            for (reservee, titre, l) in [(true, tr("Réservées", "Reserved"), &reserves), (false, tr("Non réservées (DHCP)", "Not reserved (DHCP)"), &libres)] {
+                let noms_l = (largeur(ui, egui::TextStyle::Body, l.iter().map(|x| x.0.as_str())) + 24.0).clamp(120.0, noms_max);
+                ui.push_id(titre, |ui| ui.allocate_ui_with_layout(egui::vec2(noms_l + 378.0, haut), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.strong(f!("{titre} : {}" => "{titre}: {}", l.len()));
+                    TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                        .column(Column::exact(105.0)).column(Column::exact(145.0)).column(Column::exact(noms_l).clip(true)).column(Column::exact(90.0))
+                        .header(25.0, |mut h| for t in [tr("Adresse IP", "IP address"), tr("Adresse MAC", "MAC address"), tr("Appareil", "Device"), ""] { h.col(|ui| { ui.strong(t); }); })
+                        .body(|b| b.rows(33.0, l.len(), |mut row| {
+                            let (nom, ip, mac, actif) = &l[row.index()];
+                            row.col(|ui| copiable(ui, ip, ip));
+                            row.col(|ui| copiable(ui, RichText::new(mac).monospace(), mac));
+                            row.col(|ui| { point(ui, if *actif { vert() } else { encre(160) }); ui.label(nom).on_hover_text(nom); });
+                            row.col(|ui| if reservee {
+                                if ui.add_enabled(libre, egui::Button::new(tr("Supprimer", "Delete")).small()).clicked() { self.demander(Action::Liberer(mac.clone()), f!("Supprimer la réservation {ip} de « {nom} » ?" => "Delete reservation {ip} of \"{nom}\"?")); }
+                            } else {
+                                // Un appareil hors ligne garde sa dernière IP, parfois donnée à un autre depuis.
+                                let prise = e.reservations.iter().any(|r| &r.ip == ip);
+                                let b = ui.add_enabled(libre && !e.plage_dhcp.is_empty() && !prise, egui::Button::new(tr("Réserver", "Reserve")).small());
+                                if b.clicked() { self.demander(Action::Reserver(mac.clone(), ip.clone()), f!("Donner toujours l'adresse {ip} à « {nom} » ?" => "Always give address {ip} to \"{nom}\"?")); }
+                                if prise { b.on_disabled_hover_text(tr("Cette adresse est déjà réservée à un autre appareil", "This address is already reserved for another device")); }
+                            });
+                        }));
+                }));
+                if reservee { ui.add_space(14.0); }
+            }
+        }));
+    }
+
+    fn connexion(&mut self, ui: &mut egui::Ui) {
+        let i = self.courant();
+        let f = &mut self.fiches[i];
+        ui.add_space(10.0);
+        let mut garder = false;
+        carte(ui, |ui| {
+            ui.label(titre(tr("Connexion", "Sign in")));
+            match f.c.genre.as_str() {
+                "upnp" => {
+                    ui.label(tr("Pas de mot de passe : l'app passe par l'UPnP du routeur, qui doit être activé dessus.", "No password: the app uses the router's UPnP, which must be enabled on it."));
+                    ui.horizontal(|ui| { if ui.add_enabled(!f.occupe, principal(tr("Réessayer", "Try again"))).clicked() { f.connecter(); } if f.occupe { ui.spinner(); } });
+                    return;
+                }
+                "freebox" => {
+                    ui.label(tr("Pas de mot de passe : la Freebox affiche une demande sur son écran, accepte-la dans les 2 minutes.", "No password: the Freebox shows a request on its screen, accept it within 2 minutes."));
+                    ui.checkbox(&mut f.retenir, tr("Retenir l'autorisation (Gestionnaire d'identification Windows)", "Remember the authorisation (Windows Credential Manager)"));
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!f.occupe, principal(if f.mdp.is_empty() { tr("Demander l'accès", "Request access") } else { tr("Réessayer", "Try again") })).clicked() { f.connecter(); }
+                        if f.occupe { ui.spinner(); ui.label(tr("En attente de la Freebox…", "Waiting for the Freebox…")); }
+                    });
+                    return;
+                }
+                _ => {}
+            }
+            ui.label(RichText::new(tr("Utilisateur", "User")).weak());
+            let usine = utilisateur_usine(&f.c.genre).unwrap_or("");
+            let champ = ui.add_enabled(!f.occupe, champ_texte(&mut f.c.utilisateur).desired_width(280.0));
+            // Prérempli, mais modifiable ; laissé vide, il revient au nom d'usine.
+            if f.c.utilisateur.trim().is_empty() && !champ.has_focus() { f.c.utilisateur = usine.into(); }
+            ui.label(RichText::new(match f.c.genre.as_str() { "livebox" => tr("Mot de passe administrateur de la Livebox", "Livebox administrator password"), "openwrt" => tr("Mot de passe OpenWrt (celui de LuCI)", "OpenWrt password (the LuCI one)"), _ => tr("Mot de passe d'administration du routeur", "Router administration password") }).weak());
+            let champ = ui.add_enabled(!f.occupe, champ_secret(&mut f.mdp).desired_width(280.0));
+            ui.checkbox(&mut f.retenir, tr("Retenir (Gestionnaire d'identification Windows)", "Remember (Windows Credential Manager)"));
+            let entree = champ.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let pret = !f.occupe && !f.mdp.is_empty();
+            ui.horizontal(|ui| {
+                if (ui.add_enabled(pret, principal(tr("Se connecter", "Sign in"))).clicked() || entree) && pret { f.connecter(); garder = true; }
+                if f.occupe { ui.spinner(); }
+            });
+        });
+        if garder { self.enregistrer(); }
+    }
+
+    fn resume(&mut self, ui: &mut egui::Ui, e: &Etat) {
+        egui::Grid::new("infos").num_columns(2).spacing([28.0, 9.0]).show(ui, |ui| {
+            for (k, v) in &e.infos {
+                ui.add(egui::Label::new(RichText::new(champ(k)).weak()).extend());
+                let max = (ui.ctx().content_rect().width() - 480.0).max(300.0);
+                texte_long(ui, &champ(v), max);
+                ui.end_row();
+            }
+            if !self.capacites().local { return; }
+            ui.label(RichText::new(tr("Appareils connectés", "Connected devices")).weak());
+            let f = &self.fiches[self.courant()];
+            ui.label(if f.lu.is_some() || f.ancien { e.clients.iter().filter(|c| c.actif).count().to_string() } else { tr("lecture…", "reading…").into() });
+            ui.end_row();
+        });
+        ui.add_space(20.0);
+        if self.capacites().local && action(ui, self.fiches[self.courant()].repos(), RichText::new(tr("Redémarrer…", "Restart…")).color(rouge())).clicked() {
+            self.demander(Action::Redemarrer, if est_box(&self.fiches[self.courant()].c.genre) {
+                tr("Redémarre la box : Internet, le Wi-Fi, la télé ET LE TÉLÉPHONE seront coupés quelques minutes. Vérifie que personne n'est en appel.", "Restarts the router: Internet, Wi-Fi, TV AND THE TELEPHONE will be down for a few minutes. Make sure nobody is on a call.")
+            } else if self.sur_principal() { tr("Redémarre ce routeur : Internet et le Wi-Fi seront coupés une à deux minutes.", "Restarts this router: Internet and Wi-Fi will be down for one or two minutes.") } else { tr("Redémarre cette borne : son Wi-Fi sera coupé une à deux minutes.", "Restarts this access point: its Wi-Fi will be down for one or two minutes.") });
+        }
+    }
+
+    fn recherche_appareil(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| { ui.label(tr("Rechercher", "Search")); ui.add(champ_texte(&mut self.filtre).desired_width(260.0));
+            if self.sur_principal() { ui.checkbox(&mut self.hors_ligne, tr("Afficher aussi les appareils hors ligne", "Also show offline devices")); }
+            // La carte générale n'a pas de liste.
+            if self.page != Page::Carte { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for (carte, i, t) in [(true, ic::CARTE, tr("Carte", "Map")), (false, ic::LISTE, tr("Liste", "List"))] {
+                    if choix_icone(ui, self.en_carte == carte, i, t).clicked() { self.en_carte = carte; }
+                }
+            }); }
+        });
+    }
+
+    /// Carte d'un seul routeur (ce qu'il voit lui-même), ou de toute la maison.
+    fn cartographie(&mut self, ui: &mut egui::Ui, seul: Option<usize>) {
+        if seul.is_none() {
+            ui.heading(tr("Cartographie", "Network map"));
+            ui.label(RichText::new(tr("Qui est relié à quel routeur, d'après ce que chacun voit. Clique sur un appareil pour ses détails.", "Who is connected to which router, from what each one sees. Click a device for its details.")).weak());
+        }
+        if self.fiches.is_empty() {
+            ui.add_space(8.0);
+            ui.label(tr("Ajoute d'abord un routeur pour voir la carte.", "Add a router first to see the map."));
+            if ui.add(principal(tr("Chercher mes routeurs", "Find my routers"))).clicked() { self.aller(Page::Decouverte); }
+            return;
+        }
+        self.recherche_appareil(ui);
+        ui.add_space(4.0);
+        let ordre: Vec<usize> = match seul {
+            // Un routeur principal montre aussi les routeurs reliés à lui. Une box est au-dessus d'un autre routeur, jamais en dessous.
+            Some(i) if self.fiches[i].capacites().clients => {
+                let boite = est_box(&self.fiches[i].c.genre);
+                std::iter::once(i).chain((0..self.fiches.len()).filter(|j| *j != i && self.fiches[*j].capacites().local && (boite || !est_box(&self.fiches[*j].c.genre)))).collect()
+            }
+            Some(i) => vec![i],
+            // La box d'abord. Un accès UPnP ne voit aucun appareil.
+            None => { let b = self.courant(); std::iter::once(b).chain((0..self.fiches.len()).filter(|i| *i != b && self.fiches[*i].capacites().local)).collect() }
+        };
+        let listes: Vec<carte::Source> = ordre.iter().map(|i| {
+            let f = &self.fiches[*i];
+            carte::Source { id: &f.c.id, genre: &f.c.genre, nom: &f.c.nom, ip: &f.c.ip, couleur: f.situation().0, clients: self.clients_de(*i) }
+        }).collect();
+        let mut noeuds = carte::organiser(&listes, self.hors_ligne);
+        if seul.is_some() { noeuds = carte::replier(noeuds); }
+        let q = self.filtre.trim().to_lowercase();
+        let clic = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| carte::dessiner(ui, &noeuds, &q)).inner;
+        match clic {
+            Some(carte::Clic::Appareil(c)) => { let ip = c.ip.clone(); self.detail = Some((*c, ip)); }
+            // Depuis la carte d'un routeur, on passe à la carte de l'autre.
+            Some(carte::Clic::Routeur(id)) => if seul.is_none() { self.aller(Page::Routeur(id, Onglet::Resume)) } else if self.choisi().is_some_and(|i| self.fiches[i].c.id != id) { self.aller(Page::Routeur(id, Onglet::Appareils)) },
+            _ => {}
+        }
+    }
+
+    fn appareils(&mut self, ui: &mut egui::Ui) {
+        self.recherche_appareil(ui);
+        let q = self.filtre.to_lowercase();
+        let mut l: Vec<Client> = self.clients_de(self.courant()).into_iter().filter(|c| (c.actif || self.hors_ligne) && (q.is_empty() || format!("{} {} {}", c.nom, c.ip, c.mac).to_lowercase().contains(&q))).collect();
+        l.sort_by_key(|c| c.ip.parse::<std::net::Ipv4Addr>().map_or(u32::MAX, u32::from));
+        let gerer = self.capacites().clients;
+        let libre = self.fiches[self.courant()].libre();
+        let noms_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.nom.as_str())) + 24.0;
+        let ip_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()));
+        let lien_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()));
+        ui.push_id("appareils", |ui| egui::ScrollArea::horizontal().show(ui, |ui| TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+            .column(Column::exact(noms_l.clamp(110.0, 200.0)).clip(true)).column(Column::exact(ip_l.max(100.0))).column(Column::exact(145.0))
+            .column(Column::exact(lien_l.max(60.0))).column(Column::exact(65.0)).column(Column::exact(if gerer { 330.0 } else { 255.0 }))
+            .header(25.0, |mut h| for t in [tr("Nom", "Name"), tr("Adresse IP", "IP address"), tr("Adresse MAC", "MAC address"), tr("Liaison", "Link"), "Signal", ""] { h.col(|ui| { ui.strong(t); }); })
+            .body(|b| b.rows(33.0, l.len(), |mut r| {
+                let c = &l[r.index()];
+                r.col(|ui| { point(ui, if c.actif { vert() } else { encre(160) }); ui.label(if c.nom.is_empty() { tr("(sans nom)", "(no name)") } else { &c.nom }).on_hover_text(&c.nom); });
+                r.col(|ui| copiable(ui, &c.ip, &c.ip));
+                r.col(|ui| copiable(ui, RichText::new(&c.mac).monospace(), &c.mac));
+                r.col(|ui| { ui.label(champ(&c.lien)); });
+                r.col(|ui| if let Some(s) = c.signal {
+                    ui.colored_label(if s > -65 { vert() } else if s > -76 { orange() } else { rouge() }, format!("{s} dBm"));
+                });
+                r.col(|ui| {
+                    let ok = nmap::verifier_ip(&c.ip, true);
+                    let b = ui.add_enabled(ok.is_ok(), egui::Button::new(tr("Analyser", "Scan")).small());
+                    if b.clicked() { self.analyser(c, false); }
+                    if let Err(x) = ok { b.on_disabled_hover_text(x); }
+                    if ui.small_button(tr("Détails", "Details")).clicked() { self.detail = Some((c.clone(), c.ip.clone())); }
+                    if ui.small_button(tr("Renommer", "Rename")).clicked() { self.ouvrir_renommer(c); }
+                    if gerer && ui.add_enabled(libre, egui::Button::new(if c.bloque { RichText::new(tr("Débloquer", "Unblock")).color(vert()) } else { RichText::new(tr("Bloquer", "Block")) }).small()).clicked() { self.demander_blocage(c); }
+                });
+            }))));
+    }
+
+    fn capacites(&self) -> Capacites { self.fiches[self.courant()].capacites() }
+
+    fn wifi(&mut self, ui: &mut egui::Ui, e: &Etat) {
+        let k = self.capacites();
+        let libre = self.fiches[self.courant()].libre();
+        if e.wifi.is_some() || e.invite.is_some() { egui::Grid::new("interrupteurs").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+            if let Some(on) = e.wifi {
+                ui.label(tr("Wi-Fi de la box", "Router Wi-Fi"));
+                if bascule(ui, on, libre) {
+                    self.demander(Action::Wifi(!on), if on { tr("Éteindre tout le Wi-Fi de la box ? Volets, clim, caméras et téléphones reliés à elle perdront la connexion.", "Turn off all of the router's Wi-Fi? Cameras, phones and connected objects using it will lose their connection.") } else { tr("Allumer le Wi-Fi de la box ?", "Turn on the router's Wi-Fi?") });
+                }
+                ui.end_row();
+            }
+            if let Some(on) = e.invite {
+                ui.label(tr("Wi-Fi invité", "Guest Wi-Fi"));
+                if bascule(ui, on, libre) {
+                    self.demander(Action::Invite(!on), if on { tr("Éteindre le Wi-Fi invité ?", "Turn off guest Wi-Fi?") } else { tr("Allumer le Wi-Fi invité ?", "Turn on guest Wi-Fi?") });
+                }
+                ui.end_row();
+            }
+        }); }
+        self.partager_wifi(ui, e);
+        for r in &e.radios {
+            carte(ui, |ui| {
+                ui.horizontal(|ui| {
+                    point(ui, if r.active { vert() } else { rouge() });
+                    ui.strong(&r.bande);
+                    ui.label(f!("{}   canal {}{}   {}" => "{}   channel {}{}   {}", r.ssid, r.canal, if r.auto { " (auto)" } else { "" }, r.largeur));
+                });
+                if !k.canal { return; }
+                ui.add_enabled_ui(libre, |ui| ui.horizontal(|ui| {
+                    let mut canal = if r.auto { None } else { Some(r.canal) };
+                    let avant = canal;
+                    egui::ComboBox::from_id_salt(&r.id).selected_text(canal.map_or(tr("Automatique", "Automatic").into(), |c| f!("Canal {c}" => "Channel {c}"))).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut canal, None, tr("Automatique", "Automatic"));
+                        for c in &r.canaux { ui.selectable_value(&mut canal, Some(*c), f!("Canal {c}" => "Channel {c}")); }
+                    });
+                    if canal != avant {
+                        self.demander(Action::Canal(r.id.clone(), canal), f!("Passer le Wi-Fi {} sur {} ? Les appareils de cette bande seront coupés quelques instants{}." => "Switch the {} Wi-Fi to {}? Devices on this band will be cut off for a moment{}.", r.bande,
+                            canal.map_or(tr("le canal automatique", "the automatic channel").into(), |c| f!("le canal {c}" => "channel {c}")),
+                            if canal.is_some_and(|c| (52..=144).contains(&c)) { tr(", et jusqu'à 10 minutes à cause de la détection radar de ce canal", ", and for up to 10 minutes because of radar detection on this channel") } else { "" }));
+                    }
+                    if k.radio && bascule(ui, r.active, libre) {
+                        self.demander(Action::Radio(r.id.clone(), !r.active), f!("{} le Wi-Fi {} de cette borne ?" => "{} the {} Wi-Fi of this access point?", if r.active { tr("Éteindre", "Turn off") } else { tr("Allumer", "Turn on") }, r.bande));
+                    }
+                }));
+            });
+        }
+        if self.fiches[self.courant()].c.genre == "miwifi" { ui.label(RichText::new(tr("Le Wi-Fi de ce routeur se règle depuis sa page web ; ici il est en lecture seule.", "This router's Wi-Fi is set from its web page; here it is read-only.")).weak()); }
+    }
+
+    /// Une carte par réseau : le même nom sur deux bandes ne donne qu'un QR code.
+    fn partager_wifi(&mut self, ui: &mut egui::Ui, e: &Etat) {
+        let mut l: Vec<(&Radio, &str, Vec<&str>)> = vec![];
+        for r in e.radios.iter().filter(|r| r.active && !r.ssid.is_empty()) {
+            let Some(cle) = &r.cle else { continue };
+            match l.iter_mut().find(|x| x.0.ssid == r.ssid && x.1 == cle.0) { Some(x) => x.2.push(&r.bande), None => l.push((r, &cle.0, vec![&r.bande])) }
+        }
+        if l.is_empty() && e.radios.iter().any(|r| r.active && !r.ssid.is_empty()) {
+            let f = &self.fiches[self.courant()];
+            ui.label(RichText::new(if f.lu.is_none() { tr("QR code du Wi-Fi : disponible après la première lecture.", "Wi-Fi QR code: available after the first read.") } else { tr("Ce routeur ne donne pas le mot de passe de son Wi-Fi : pas de QR code possible.", "This router does not give out its Wi-Fi password: no QR code possible.") }).weak());
+        }
+        for (r, cle, bandes) in l {
+            let contenu = partage::contenu(&r.ssid, cle, r.cachee);
+            let cle_carte = format!("{}\n{cle}", r.ssid);
+            let ouvert = self.qr.as_ref() == Some(&cle_carte);
+            carte(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(icone("\u{E701}", 18.0).color(accent()));
+                    ui.label(titre(&r.ssid));
+                    ui.label(RichText::new(bandes.join(tr(" et ", " and ")).replace("GHz", " GHz").replace("2.4", "2,4")).weak());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let mut apple = None;
+                        ui.add_enabled_ui(self.partage_rx.is_none(), |ui| menu(ui, tr("Partager…", "Share…"), |ui| {
+                            if ui.button(tr("Nom et mot de passe", "Name and password")).on_hover_text(tr("Pour n'importe quel appareil", "For any device")).clicked() { apple = Some(false); ui.close(); }
+                            if ui.button(tr("Connexion automatique (iPhone, iPad, Mac)", "Automatic connection (iPhone, iPad, Mac)")).on_hover_text(tr("Un fichier à ouvrir sur l'appareil Apple : il rejoint le réseau tout seul", "A file to open on the Apple device: it joins the network by itself")).clicked() { apple = Some(true); ui.close(); }
+                        }));
+                        if let Some(apple) = apple {
+                            let ((tx, rx), ctx) = (channel(), ui.ctx().clone());
+                            let (ssid, cle, cachee) = (r.ssid.clone(), cle.to_string(), r.cachee);
+                            self.partage_rx = Some(rx);
+                            self.qr_image = None;
+                            thread::spawn(move || { let _ = tx.send(partage::preparer(&ssid, &cle, cachee, apple)); ctx.request_repaint(); });
+                        }
+                        if ui.button(if ouvert { tr("Masquer", "Hide") } else { tr("Afficher le QR code", "Show the QR code") }).clicked() { self.qr = (!ouvert).then_some(cle_carte); self.qr_image = None; }
+                    });
+                });
+                if !ouvert { return; }
+                ui.horizontal(|ui| {
+                    match partage::matrice(&contenu) {
+                        Ok((n, m)) => {
+                            // Nombre entier de pixels par case : des bords nets.
+                            let p = ui.ctx().pixels_per_point();
+                            let case = (210.0 * p / (n + 8) as f32).floor() / p;
+                            let (zone, _) = ui.allocate_exact_size(egui::Vec2::splat(case * (n + 8) as f32), egui::Sense::hover());
+                            let coin = egui::pos2((zone.left() * p).round() / p, (zone.top() * p).round() / p) + egui::Vec2::splat(4.0 * case);
+                            ui.painter().rect_filled(zone, 6, Color32::WHITE);
+                            let mut dessin = egui::Mesh::default();
+                            for i in (0..n * n).filter(|i| m[*i]) { dessin.add_colored_rect(egui::Rect::from_min_size(coin + case * egui::vec2((i % n) as f32, (i / n) as f32), egui::Vec2::splat(case)), Color32::BLACK); }
+                            ui.painter().add(dessin);
+                        }
+                        Err(x) => { ui.colored_label(rouge(), x); }
+                    }
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.label(tr("Avec l'appareil photo d'un téléphone, vise ce code : il propose de rejoindre le Wi-Fi.", "Point a phone's camera at this code: it offers to join the Wi-Fi."));
+                        ui.add_space(6.0);
+                        if cle.is_empty() { ui.label(tr("Réseau ouvert, sans mot de passe.", "Open network, no password.")); } else {
+                            ui.label(RichText::new(tr("Mot de passe", "Password")).weak());
+                            copiable(ui, RichText::new(cle).monospace().size(16.0), cle);
+                        }
+                        ui.add_space(6.0);
+                        if ui.button(tr("Enregistrer l'image", "Save the image")).clicked() { self.qr_image = Some(partage::enregistrer(&r.ssid, &contenu)); }
+                        match &self.qr_image {
+                            Some(Ok(f)) => { ui.label(RichText::new(f!("Enregistrée : {}" => "Saved: {}", f.display())).color(vert())); }
+                            Some(Err(x)) => { ui.colored_label(orange(), x); }
+                            None => {}
+                        }
+                    });
+                });
+            });
+            if !ouvert { if let Some(Err(x)) = &self.qr_image { ui.colored_label(orange(), x); } }
+        }
+    }
+
+    fn ports(&mut self, ui: &mut egui::Ui, e: &Etat) {
+        ui.label(RichText::new(tr("Ports ouverts depuis Internet. « upnp » : ouvert tout seul par un appareil, qui peut le rouvrir.", "Ports open from the Internet. \"upnp\": opened by a device on its own, which may open it again.")).weak());
+        let f = &self.fiches[self.courant()];
+        let libre = f.libre();
+        // Règles pas encore lues : on ne pourrait pas détecter un conflit de port.
+        let boite_ip = f.c.ip.clone();
+        let lues = f.lu.is_some() || !e.regles.is_empty();
+        egui::CollapsingHeader::new(tr("Ajouter une redirection", "Add a port forward")).default_open(true).show_unindented(ui, |ui| ui.horizontal(|ui| {
+            let n = &mut self.regle;
+            ui.add(champ_texte(&mut n.nom).hint_text(tr("Nom", "Name")).desired_width(130.0));
+            egui::ComboBox::from_id_salt("proto").width(85.0).selected_text(&n.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { ui.selectable_value(&mut n.proto, p.into(), p); });
+            ui.add(champ_texte(&mut n.ext).hint_text(tr("Port externe", "External port")).desired_width(105.0));
+            ui.label(tr("vers", "to"));
+            ui.add(champ_texte(&mut n.ip).hint_text("192.168.1.x").desired_width(115.0));
+            ui.add(champ_texte(&mut n.int).hint_text(tr("Port interne", "Internal port")).desired_width(105.0));
+            let erreur = n.verifier(&e.regles, &boite_ip);
+            let n = n.clone();
+            let b = ui.add_enabled(libre && lues && erreur.is_none(), egui::Button::new(tr("Ajouter…", "Add…")));
+            if b.clicked() { self.demander(Action::AjouterRegle(n.clone()), f!("Ouvrir le port {} ({}) à tout Internet, vers {}:{} ?" => "Open port {} ({}) to the whole Internet, towards {}:{}?", n.ext, n.proto, n.ip, n.int)); }
+            if let Some(x) = erreur { b.on_disabled_hover_text(x); }
+        }));
+        let mut l: Vec<&Regle> = e.regles.iter().collect();
+        l.sort_by(|a, b| b.origine.cmp(&a.origine).then(a.description.cmp(&b.description)));
+        let noms_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|r| r.description.as_str())) + 24.0;
+        let ext_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|r| r.port_ext.as_str()));
+        let dest_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|r| r.dest.as_str()));
+        ui.push_id("ports", |ui| egui::ScrollArea::horizontal().show(ui, |ui| TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+            .column(Column::exact(noms_l.clamp(110.0, 240.0)).clip(true)).column(Column::exact(60.0)).column(Column::exact(70.0)).column(Column::exact(ext_l.max(90.0)))
+            .column(Column::exact(dest_l.max(100.0))).column(Column::exact(200.0))
+            .header(25.0, |mut h| for t in ["Description", tr("Origine", "Origin"), "Proto", tr("Port externe", "External port"), tr("Vers", "To"), ""] { h.col(|ui| { ui.strong(t); }); })
+            .body(|b| b.rows(33.0, l.len(), |mut row| {
+                let r = l[row.index()];
+                row.col(|ui| { point(ui, if r.active { vert() } else { encre(160) }); ui.label(&r.description).on_hover_text(&r.description); });
+                row.col(|ui| { ui.label(if r.origine == "webui" { tr("manuel", "manual") } else { &r.origine }); });
+                row.col(|ui| { ui.label(&r.protocole); });
+                row.col(|ui| { ui.label(&r.port_ext); });
+                row.col(|ui| copiable(ui, &r.dest, &r.dest));
+                row.col(|ui| if r.origine == "webui" {
+                    if ui.add_enabled(libre, egui::Button::new(if r.active { tr("Désactiver", "Disable") } else { tr("Activer", "Enable") }).small().min_size(egui::vec2(88.0, 0.0))).clicked() {
+                        self.demander(Action::RegleActive(r.id.clone(), !r.active), f!("{} la règle « {} » (port {}) ?" => "{} the rule \"{}\" (port {})?", if r.active { tr("Désactiver", "Disable") } else { tr("Activer", "Enable") }, r.description, r.port_ext));
+                    }
+                    if ui.add_enabled(libre, egui::Button::new(tr("Supprimer", "Delete")).small()).clicked() { self.demander(Action::SupprimerRegle(r.id.clone()), f!("Supprimer la règle « {} » (port {} vers {}) ?" => "Delete the rule \"{}\" (port {} to {})?", r.description, r.port_ext, r.dest)); }
+                } else if ui.add_enabled(libre, egui::Button::new(tr("Fermer", "Close")).small()).clicked() {
+                    self.demander(Action::SupprimerRegle(r.id.clone()), f!("Fermer le port {} ouvert par « {} » ?" => "Close port {} opened by \"{}\"?", r.port_ext, r.description));
+                });
+            }))));
+    }
+
+    /// Tout ce qui pourrait s'afficher dans la barre du bas en ce moment.
+    fn infos(&self) -> Vec<Info> {
+        let mut l = vec![];
+        for f in &self.fiches {
+            let tourne = f.travaille() || !f.attente.is_empty();
+            if !tourne && f.message.is_none() { continue; }
+            let mut p = vec![];
+            if f.travaille() { p.push((orange(), f.situation().1.to_string())); }
+            if !f.attente.is_empty() { p.push((orange(), f!("File d'attente ({}) : {}" => "Queue ({}): {}", f.attente.len(), f.attente.iter().map(|a| a.titre()).collect::<Vec<_>>().join("  >  ")))); }
+            if let Some((ok, m)) = &f.message { p.push((if *ok { vert() } else { rouge() }, m.clone())); }
+            let grave = f.message.as_ref().is_some_and(|m| !m.0);
+            l.push(Info { cle: f.c.id.clone(), nom: f.c.nom.clone(), tourne, grave, breve: !grave, fond: false, parties: p, fin: tr("lecture complète", "read complete") });
+        }
+        let a = &self.analyses;
+        if a.encours.is_some() || a.erreur.is_some() {
+            let p = match (&a.encours, &a.erreur) {
+                (Some(c), _) => (orange(), format!("{} : {}", if c.nom.is_empty() { &c.ip } else { &c.nom }, a.phase.0)),
+                (_, x) => (rouge(), x.clone().unwrap_or_default()),
+            };
+            l.push(Info { cle: "analyse".into(), nom: tr("Analyse", "Scan").into(), tourne: a.encours.is_some(), grave: a.encours.is_none(), breve: false, fond: false, parties: vec![p], fin: tr("terminée", "finished") });
+        }
+        if let Some(e) = self.choisi().and_then(|i| self.fiches[i].etat.as_ref()) {
+            for a in &e.avertissements { l.push(Info { cle: format!("partielle {a}"), nom: tr("Lecture partielle", "Partial read").into(), tourne: false, grave: false, breve: false, fond: true, parties: vec![(orange(), a.clone())], fin: "" }); }
+        }
+        l
+    }
+
+    /// Barre du bas : une seule ligne, de hauteur fixe. Ce qui ne tient pas est caché derrière « +2 ».
+    fn barre_messages(&mut self, ui: &mut egui::Ui) {
+        let infos = self.infos();
+        let l = self.barre.suivre(Instant::now(), infos);
+        if !l.is_empty() { ui.ctx().request_repaint_after(Duration::from_millis(200)); }
+        const ECART: f32 = 28.0;
+        let bord = ui.spacing().item_spacing.x;
+        let largeurs: Vec<f32> = l.iter().map(|i| {
+            let textes = std::iter::once(&i.nom).chain(i.parties.iter().map(|p| &p.1));
+            textes.map(|t| largeur(ui, egui::TextStyle::Body, std::iter::once(t.as_str())) - 8.0 + bord).sum::<f32>() - bord + if i.tourne { 14.0 + bord } else { 0.0 }
+        }).collect();
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), LIGNE), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            // Même hauteur que les entrées de gauche : le texte tombe au niveau de « Paramètres ».
+            ui.set_min_height(LIGNE);
+            if l.is_empty() { ui.label(tr("Prêt", "Ready")); return; }
+            let n = barre::combien(&largeurs, ui.available_width(), ECART, 50.0);
+            let fin = ui.max_rect().right() - if n < l.len() { 50.0 } else { 0.0 };
+            for (k, i) in l[..n].iter().enumerate() {
+                if k > 0 {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(ECART - bord * 2.0, 16.0), egui::Sense::hover());
+                    ui.painter().vline(r.center().x, r.y_range(), egui::Stroke::new(1.0_f32, encre(110)));
+                }
+                ui.label(&i.nom);
+                if i.tourne { ui.add(egui::Spinner::new().size(14.0)); }
+                for (c, t) in &i.parties {
+                    let place = (fin - ui.cursor().left()).max(0.0);
+                    if place < 20.0 { break; }
+                    ui.scope(|ui| { ui.set_max_width(place); ui.add(egui::Label::new(RichText::new(t).color(*c)).truncate()).on_hover_text(t); });
+                }
+            }
+            if n < l.len() {
+                let caches = &l[n..];
+                let c = if caches.iter().any(|i| i.grave) { rouge() } else { encre(170) };
+                let texte = caches.iter().map(|i| format!("{} : {}", i.nom, i.parties.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", "))).collect::<Vec<_>>().join("\n");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(RichText::new(format!("+{}", caches.len())).color(c)).on_hover_text(texte); });
+            }
+        });
+    }
+}
+
+impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        if self.mica { [0.0; 4] } else if clair() { [0.953, 0.953, 0.953, 1.0] } else { [0.125, 0.125, 0.125, 1.0] }
+    }
+
+    /// Version de test : rejoue des gestes de souris. RESEAU_GESTES="2:c:90:97,5:r" (seconde, clic / retour / suivant / m = déplacer, position).
+    #[cfg(debug_assertions)]
+    fn raw_input_hook(&mut self, _: &egui::Context, i: &mut egui::RawInput) {
+        let (Ok(g), Some(t)) = (std::env::var("RESEAU_GESTES"), i.time) else { return };
+        for (n, g) in g.split(',').enumerate().skip(self.gestes) {
+            let x: Vec<&str> = g.split(':').collect();
+            if t < x[0].parse::<f64>().unwrap_or(0.0) { break; }
+            let v = |n: usize| x.get(n).and_then(|v| v.parse().ok()).unwrap_or(600.0);
+            let pos = egui::pos2(v(2), v(3));
+            let button = match x[1] { "r" => egui::PointerButton::Extra1, "s" => egui::PointerButton::Extra2, "d" => egui::PointerButton::Secondary, _ => egui::PointerButton::Primary };
+            i.events.push(egui::Event::PointerMoved(pos));
+            if x[1] == "m" { self.gestes = n + 1; continue; }
+            if x[1] == "w" { i.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -v(4)), phase: egui::TouchPhase::Move, modifiers: Default::default(), source: egui::MouseWheelSource::Wheel }); self.gestes = n + 1; continue; }
+            for pressed in [true, false].into_iter().filter(|p| match x[1] { "p" => *p, "l" => !*p, _ => true }) { i.events.push(egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() }); }
+            self.gestes = n + 1;
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        let en_clair = match self.reglages.apparence { Apparence::Clair => true, Apparence::Sombre => false, Apparence::Systeme => ctx.input(|i| i.raw.system_theme) == Some(egui::Theme::Light) };
+        if self.theme != Some(en_clair) {
+            self.theme = Some(en_clair);
+            appliquer(ctx, en_clair);
+            self.mica = poser_fond(self.fenetre, self.reglages.fond);
+        }
+        for f in &mut self.fiches { f.recevoir(); }
+        let c = ctx.clone();
+        self.analyses.suivre(move || c.request_repaint());
+        self.maj.suivre();
+        self.recherche.suivre();
+        if let Some((ip, r)) = self.page_rx.as_ref().and_then(|(ip, rx)| rx.try_recv().ok().map(|r| (ip.clone(), r))) {
+            self.page_rx = None;
+            match r { Some(url) => ctx.open_url(egui::OpenUrl::new_tab(url)), None => self.sans_page = Some(ip) }
+        }
+        if let Some(r) = self.partage_rx.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.partage_rx = None;
+            if let Err(x) = r.and_then(|e| self.partage.ouvrir(self.fenetre, e)) { noter(Niveau::Erreur, "App", &x); self.qr_image = Some(Err(x)); }
+        }
+        self.historique(ctx);
+
+        // Version de test : fait défiler les pages pour les captures d'écran.
+        #[cfg(debug_assertions)]
+        if let Ok(filtre) = std::env::var("RESEAU_DEMO") {
+            let n = ctx.input(|i| i.time) as usize / 2;
+            let id = self.fiches.first().map_or(String::new(), |f| f.c.id.clone());
+            let mut pages = vec![Page::Accueil, Page::Decouverte, Page::Carte, Page::Journal, Page::Reglages];
+            pages.extend([Onglet::Resume, Onglet::Appareils, Onglet::Wifi, Onglet::Ports, Onglet::Parefeu, Onglet::Dhcp].map(|o| Page::Routeur(id.clone(), o)));
+            if let Some(p) = pages.get(n) { self.aller(p.clone()); }
+            if filtre != "1" { self.filtre = filtre; }
+        }
+
+        let prete = match &self.maj.etat { maj::Suivi::Prete(p) => Some(p.version.clone()), _ => None };
+        egui::Panel::left("liste").exact_size(224.0).resizable(false).show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 0 })).show(ui, |ui| {
+            egui::Panel::bottom("pied").exact_size(PIED + 2.0 * (LIGNE + 3.0) + if prete.is_some() { LIGNE + 17.0 } else { 0.0 }).show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 6))).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                if let Some(v) = &prete {
+                    // Une modification en attente d'envoi serait perdue.
+                    let libre = self.fiches.iter().all(|f| f.attente.is_empty());
+                    let t = if self.maj.pose == maj::Pose::Portable { tr("Lancer l'installation", "Start the installation") } else { tr("Redémarrer l'application", "Restart the application") };
+                    if bouton_maj(ui, &f!("Mise à jour {v}" => "Update {v}"), t, maj::grosse(v), libre).on_hover_text(f!("Mise à jour {v} prête : l'application se ferme, l'installe et se rouvre. Tes routeurs, réglages et mots de passe sont gardés." => "Update {v} ready: the application closes, installs it and reopens. Your routers, settings and passwords are kept.")).on_disabled_hover_text(tr("Une modification est en cours d'envoi", "A change is being sent")).clicked() {
+                        match self.maj.installer() {
+                            Ok(()) => { noter(Niveau::Info, "App", f!("Installation de la version {v}" => "Installing version {v}")); ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close); }
+                            Err(x) => { noter(Niveau::Erreur, "App", f!("Mise à jour : {x}" => "Update: {x}")); self.aller(Page::Journal); }
+                        }
+                    }
+                    ui.add_space(1.0);
+                }
+                if navigation(ui, self.page == Page::Journal, ic::JOURNAL, tr("Journal", "Log"), None).on_hover_text(tr("Ce que l'app a fait, et les erreurs", "What the app did, and the errors")).clicked() { self.aller(Page::Journal); }
+                let etat = self.analyses.encours.is_some().then_some(orange());
+                if navigation(ui, self.page == Page::Analyse, ic::ANALYSE, tr("Analyser", "Scan"), etat).on_hover_text(tr("Ports ouverts et type d'un appareil (nmap)", "Open ports and type of a device (nmap)")).clicked() { self.aller(Page::Analyse); }
+                if navigation(ui, self.page == Page::Reglages, ic::REGLAGES, tr("Paramètres", "Settings"), None).clicked() { self.aller(Page::Reglages); }
+            });
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.horizontal(|ui| {
+                let b = |i: &str| egui::Button::new(icone(i, 13.0)).frame(false).min_size(egui::vec2(34.0, 30.0));
+                if ui.add_enabled(!self.avant.is_empty(), b(ic::RETOUR)).on_hover_text(tr("Page précédente", "Previous page")).clicked() { self.reculer(); }
+                if ui.add_enabled(!self.apres.is_empty(), b(ic::SUIVANT)).on_hover_text(tr("Page suivante", "Next page")).clicked() { self.avancer(); }
+            });
+            if navigation(ui, self.page == Page::Accueil, ic::ACCUEIL, tr("Accueil", "Home"), None).clicked() { self.aller(Page::Accueil); }
+            if navigation(ui, self.page == Page::Decouverte, ic::DECOUVERTE, tr("Découverte", "Discovery"), self.recherche.encours().then_some(orange())).clicked() { self.aller(Page::Decouverte); }
+            if navigation(ui, self.page == Page::Carte, ic::CARTE, tr("Cartographie", "Network map"), None).on_hover_text(tr("Qui est relié à quel routeur", "Who is connected to which router")).clicked() { self.aller(Page::Carte); }
+            if !self.fiches.is_empty() {
+                ui.add_space(10.0);
+                ui.horizontal(|ui| { ui.add_space(8.0); ui.label(RichText::new(tr("Mes routeurs", "My routers")).small().weak()); });
+            }
+            let (mut vers, mut retirer) = (None, None);
+            let mut places = vec![];
+            egui::ScrollArea::vertical().show(ui, |ui| for (i, f) in self.fiches.iter().enumerate() {
+                let r = navigation(ui, self.choisi() == Some(i), "", &f.c.nom, Some(f.situation().0)).on_hover_text(&f.c.ip);
+                logos::dans(ui, egui::Rect::from_center_size(egui::pos2(r.rect.left() + 22.0, r.rect.center().y), egui::vec2(28.0, 18.0)), &f.c.genre, &f.c.nom);
+                let r = r.interact(egui::Sense::click_and_drag());
+                if self.est_tenu(&f.c.id) { ui.painter().rect_stroke(r.rect, 5, egui::Stroke::new(1.5_f32, accent()), egui::StrokeKind::Inside); }
+                if r.clicked() { vers = Some(f.c.id.clone()); }
+                r.context_menu(|ui| {
+                    style_menu(ui);
+                    if ui.button(tr("Ouvrir", "Open")).clicked() { vers = Some(f.c.id.clone()); ui.close(); }
+                    if ui.button(RichText::new(tr("Retirer ce routeur…", "Remove this router…")).color(rouge())).clicked() { retirer = Some(i); ui.close(); }
+                });
+                places.push(r);
+            });
+            self.deplacer(ctx, "menu", &places);
+            if retirer.is_some() { self.retrait = retirer; }
+            if let Some(id) = vers { if self.choisi().is_none_or(|i| self.fiches[i].c.id != id) { self.aller(Page::Routeur(id, Onglet::Resume)); } }
+        });
+
+        egui::Panel::bottom("messages").exact_size(PIED).show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 16, top: 6, bottom: 6 })).show(ui, |ui| self.barre_messages(ui));
+
+        let fond = egui::Frame::new().fill(fond_page()).stroke(bord_carte())
+            .corner_radius(egui::CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }).inner_margin(egui::Margin { left: 20, right: 20, top: 14, bottom: 8 });
+        egui::CentralPanel::default().frame(fond).show(ui, |ui| match self.page.clone() {
+            Page::Accueil => self.accueil(ui),
+            Page::Decouverte => self.decouverte(ui),
+            Page::Carte => self.cartographie(ui, None),
+            Page::Journal => self.page_journal(ui),
+            Page::Analyse => self.page_nmap(ui),
+            Page::Reglages => self.page_reglages(ui),
+            Page::Routeur(id, o) => if self.choisi().is_some() { self.routeur(ui, id, o) },
+        });
+        self.confirmation(ctx);
+        self.fiche_appareil(ctx);
+        self.boite_renommer(ctx);
+        self.confirmer_retrait(ctx);
+        montrer_copie(ctx);
+        ctx.request_repaint_after(Duration::from_secs(1));
+    }
+}
+
+impl App {
+    fn routeur(&mut self, ui: &mut egui::Ui, id: String, o: Onglet) {
+        let i = self.courant();
+        let mut nom = None;
+        let f = &mut self.fiches[i];
+        ui.horizontal(|ui| {
+            logos::logo(ui, &f.c.genre, &f.c.nom);
+            ui.heading(&f.c.nom);
+            copiable(ui, RichText::new(&f.c.ip).weak(), &f.c.ip);
+            if let Some(t) = f.lu { ui.label(RichText::new(f!("lu {}" => "read {}", il_y_a(t.elapsed().as_secs()))).weak()).on_hover_text(tr("Actualisé tout seul toutes les 5 minutes", "Refreshed by itself every 5 minutes")); }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                menu(ui, icone(ic::PLUS, 14.0), |ui| {
+                    ui.set_min_width(230.0);
+                    ui.horizontal(|ui| { ui.add_space(10.0); ui.label(RichText::new(tr("Nom dans l'app", "Name in the app")).weak()); });
+                    let champ = ui.add(champ_texte(&mut f.c.nom).desired_width(230.0));
+                    if champ.lost_focus() || (champ.changed() && !f.c.nom.trim().is_empty()) { nom = Some(()); }
+                    if ui.button(tr("Ouvrir sa page web", "Open its web page")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(format!("http://{}/", f.c.ip))); ui.close(); }
+                    ui.separator();
+                    if ui.add_enabled(f.connecte && f.repos(), egui::Button::new(tr("Oublier le mot de passe", "Forget the password"))).clicked() {
+                        f.c.oublier_mdp();
+                        f.c.oublier_cache();
+                        // Un nouveau fil : l'ancien garde le mot de passe en mémoire et relirait tout seul.
+                        noter(Niveau::Info, &f.c.nom, tr("Mot de passe oublié", "Password forgotten"));
+                        *f = Fiche::new(f.c.clone(), self.reglages.intervalle(), ui.ctx());
+                        ui.close();
+                    }
+                    if ui.button(RichText::new(tr("Retirer ce routeur…", "Remove this router…")).color(rouge())).clicked() { self.retrait = Some(i); ui.close(); }
+                });
+                if f.connecte && ui.add_enabled(!f.travaille(), egui::Button::new(icone(ic::ACTUALISER, 14.0))).on_hover_text(tr("Actualiser", "Refresh")).clicked() { f.envoyer(Cmd::Lire); }
+            });
+        });
+        if nom.is_some() {
+            if f.c.nom.trim().is_empty() { f.c.nom = f.c.ip.clone(); }
+            self.enregistrer();
+        }
+        let f = &self.fiches[i];
+        // Connexion en cours ou ratée pour cause de réseau : on montre déjà la dernière lecture.
+        let montrer = f.connecte || (f.ancien && (f.occupe || !f.mdp.is_empty() && f.message.as_ref().is_some_and(|m| !mdp_refuse(&m.1))));
+        if !montrer { self.connexion(ui); return; }
+        let Some(e) = f.etat.clone() else { ui.horizontal(|ui| { ui.spinner(); ui.label(tr("Lecture en cours… (une Livebox met parfois 20 à 30 s à répondre)", "Reading… (a Livebox can take 20 to 30 s to answer)")); }); return };
+        let complet = f.lu.is_some() || f.ancien;
+        let k = f.capacites();
+        let mut l = vec![(Onglet::Resume, tr("Résumé", "Summary").to_string())];
+        if k.local { l.extend([(Onglet::Appareils, if complet { f!("Appareils ({})" => "Devices ({})", e.clients.iter().filter(|c| c.actif).count()) } else { tr("Appareils (lecture…)", "Devices (reading…)").into() }), (Onglet::Wifi, "Wi-Fi".into())]); }
+        if k.ports { l.push((Onglet::Ports, format!("Ports ({})", e.regles.len()))); }
+        if k.parefeu { l.push((Onglet::Parefeu, tr("Pare-feu", "Firewall").into())); }
+        if k.clients { l.push((Onglet::Dhcp, f!("Adresses réservées ({})" => "Reserved addresses ({})", e.reservations.len()))); }
+        // Un OpenWrt passé en réplique n'a plus l'onglet demandé.
+        let o = if l.iter().any(|x| x.0 == o) { o } else { Onglet::Resume };
+        ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 20.0; for (x, t) in l { if onglet(ui, o == x, t) { self.aller(Page::Routeur(id.clone(), x)); } } });
+        ui.add_space(4.0);
+        match o {
+            Onglet::Resume => self.resume(ui, &e),
+            Onglet::Appareils => if self.en_carte { self.cartographie(ui, Some(i)) } else { self.appareils(ui) },
+            Onglet::Wifi => { egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.wifi(ui, &e)); }
+            Onglet::Ports => self.ports(ui, &e),
+            Onglet::Parefeu => { egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.page_parefeu(ui, &e)); }
+            Onglet::Dhcp => self.page_dhcp(ui, &e),
+        }
+    }
+}
+
+/// `gipdada-router --lire livebox 192.168.1.1` : lecture seule dans la console, mot de passe dans RESEAU_MDP.
+fn lire_console(genre: &str, ip: &str) -> Res<()> {
+    if !["livebox", "openwrt", "miwifi", "freebox", "sfr", "upnp"].contains(&genre) || ip.is_empty() { return Err(tr("Usage : --lire <livebox|openwrt|miwifi|freebox|sfr|upnp> <adresse IP>", "Usage: --lire <livebox|openwrt|miwifi|freebox|sfr|upnp> <IP address>").into()); }
+    let mut r = fabriquer(genre, ip);
+    if let Ok(u) = std::env::var("RESEAU_UTILISATEUR") { r.utilisateur(&u); }
+    r.connecter(&if r.sans_mdp() { String::new() } else { std::env::var("RESEAU_MDP").map_err(|_| tr("Variable RESEAU_MDP absente", "RESEAU_MDP variable missing"))? })?;
+    if let (Some(mac), Some(nom)) = (std::env::args().nth(4), std::env::args().nth(5)) {
+        let a = Action::Renommer(mac.clone(), nom);
+        let mut e = r.lire()?;
+        let t = Instant::now();
+        println!("{}", r.agir(&a)?);
+        r.relire(&a, &mut e)?;
+        println!("commande et relecture : {:?}", t.elapsed());
+        println!("{mac} s'appelle maintenant : {:?}", e.clients.iter().find(|c| c.mac == mac).map(|c| &c.nom));
+        return Ok(());
+    }
+    let t = Instant::now();
+    println!("{:#?}\nlu en {:?}", r.lire()?, t.elapsed());
+    Ok(())
+}
+
+fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--lire") {
+        if let Err(e) = lire_console(args.get(2).map_or("", |s| s), args.get(3).map_or("", |s| s)) { eprintln!("Erreur : {e}"); std::process::exit(1); }
+        return Ok(());
+    }
+    if args.get(1).is_some_and(|a| a == "--installer") {
+        if maj::relancer(&args[2..]).is_err() { std::process::exit(1); }
+        return Ok(());
+    }
+    if args.get(1).is_some_and(|a| a == "--analyser") {
+        let c = nmap::Cible { ip: args.get(2).cloned().unwrap_or_default(), mac: String::new(), nom: String::new(), genre: String::new(), livebox: false, complet: args.get(3).is_some_and(|a| a == "complet") };
+        match nmap::scanner(&c, &Default::default(), |p, f| eprintln!("{p} {:.0} %", f * 100.0)) { Ok(r) => println!("{r:#?}"), Err(e) => { eprintln!("Erreur : {e}"); std::process::exit(1); } }
+        return Ok(());
+    }
+    let options = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1380.0, 820.0]).with_min_inner_size([980.0, 520.0])
+        .with_transparent(true).with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../ressources/icone.png")).unwrap_or_default()), ..Default::default() };
+    partage::nettoyer();
+    let r = eframe::run_native(NOM, options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    partage::nettoyer();
+    // Sans console, une erreur au lancement passerait inaperçue.
+    if let Err(x) = &r { message(&f!("La fenêtre n'a pas pu s'ouvrir : {x}\n\nMets à jour le pilote de ta carte graphique (OpenGL 2 ou plus récent est nécessaire)." => "The window could not open: {x}\n\nUpdate your graphics driver (OpenGL 2 or later is required).")); }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Faux routeur à 3 étapes : le pare-feu est lu à la première, les appareils à la dernière.
+    struct Faux { ping: bool, journal: Sender<String> }
+    impl Routeur for Faux {
+        fn connecter(&mut self, _: &str) -> Res<()> { Ok(()) }
+        fn etapes(&self) -> usize { 3 }
+        fn lire_etape(&mut self, n: usize, e: &mut Etat) -> Res<()> {
+            let _ = self.journal.send(format!("lire{n}"));
+            thread::sleep(Duration::from_millis(60));
+            match n { 0 => e.parefeu = Some(Parefeu { ping4: self.ping, ..Default::default() }), 2 => e.clients.push(Client::default()), _ => {} }
+            Ok(())
+        }
+        fn agir(&mut self, a: &Action) -> Res<String> {
+            let _ = self.journal.send("agir".into());
+            match a { Action::Ping(p, _) => { self.ping = *p; Ok(String::new()) } _ => Err("refus".into()) }
+        }
+        fn relire(&mut self, _: &Action, e: &mut Etat) -> Res<()> { if let Some(p) = &mut e.parefeu { p.ping4 = self.ping; } Ok(()) }
+    }
+
+    #[test]
+    fn deplacement() {
+        let m = [10.0, 50.0, 120.0];
+        assert_eq!([(0, 40.0), (0, 60.0), (0, 500.0), (2, 60.0), (2, -5.0), (1, 50.0)].map(|(i, y)| place_voulue(&m, i, y)), [0, 1, 2, 2, 0, 1]);
+    }
+    #[test]
+    fn commande_entre_deux_lectures() {
+        let ((tx, rx), (te, re), (tj, rj)) = (channel(), channel(), channel());
+        let t = thread::spawn(move || travailler(Box::new(Faux { ping: false, journal: tj }), rx, te, None, Duration::from_secs(60), || (), SystemTime::now));
+        tx.send(Cmd::Lire).unwrap();
+        assert_eq!(rj.recv().unwrap(), "lire0");
+        tx.send(Cmd::Agir(Action::Ping(true, false))).unwrap();
+        tx.send(Cmd::Agir(Action::Upnp(true))).unwrap();
+        let ordre: Vec<String> = (0..4).map(|_| rj.recv().unwrap()).collect();
+        assert_eq!(ordre, ["agir", "agir", "lire1", "lire2"]);
+        let fini = re.iter().find_map(|e| if let Evt::Etat(s) = e { Some(s.unwrap()) } else { None }).unwrap();
+        // Lu avant la commande, mais corrigé après.
+        assert!(fini.parefeu.unwrap().ping4);
+        assert_eq!(fini.clients.len(), 1);
+        drop(tx);
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn actualisation_automatique() {
+        let ((tx, rx), (te, re), (tj, rj)) = (channel(), channel(), channel());
+        thread::spawn(move || travailler(Box::new(Faux { ping: false, journal: tj }), rx, te, None, Duration::from_millis(250), || (), SystemTime::now));
+        // Pas connecté : rien ne part tout seul.
+        assert!(rj.recv_timeout(Duration::from_millis(600)).is_err());
+        tx.send(Cmd::Connecter("u".into(), "x".into())).unwrap();
+        assert!(matches!(re.recv().unwrap(), Evt::Connecte(Ok(()))));
+        assert!(matches!(re.recv_timeout(Duration::from_secs(2)).unwrap(), Evt::Debut));
+        assert_eq!(rj.recv().unwrap(), "lire0");
+    }
+
+    #[test]
+    fn sortie_de_veille() {
+        // Le réseau met deux essais à revenir : rien n'est montré, puis la lecture passe.
+        struct Endormi(u32);
+        impl Routeur for Endormi {
+            fn connecter(&mut self, _: &str) -> Res<()> { Ok(()) }
+            fn lire_etape(&mut self, _: usize, _: &mut Etat) -> Res<()> { if self.0 == 0 { Ok(()) } else { self.0 -= 1; Err("Routeur injoignable".into()) } }
+            fn agir(&mut self, _: &Action) -> Res<String> { Err("refus".into()) }
+        }
+        let ((tx, rx), (te, re)) = (channel(), channel());
+        let heure = std::sync::Arc::new(std::sync::Mutex::new(SystemTime::now()));
+        let h = heure.clone();
+        // Les essais n'attendent pas 5 s : c'est l'horloge qui saute à chaque appel après le réveil.
+        thread::spawn(move || travailler(Box::new(Endormi(2)), rx, te, None, Duration::from_secs(3600), || (), move || { let mut h = h.lock().unwrap(); if *h > SystemTime::now() + Duration::from_secs(9000) { *h = SystemTime::now(); } *h }));
+        tx.send(Cmd::Connecter("u".into(), "x".into())).unwrap();
+        assert!(matches!(re.recv().unwrap(), Evt::Connecte(Ok(()))));
+        thread::sleep(Duration::from_millis(50));
+        *heure.lock().unwrap() += Duration::from_secs(8000);
+        let mut vus = vec![];
+        loop {
+            match re.recv_timeout(Duration::from_secs(8)).unwrap() { Evt::Debut => vus.push("debut"), Evt::Etat(Ok(_)) => { vus.push("lu"); break } _ => vus.push("autre") }
+        }
+        assert_eq!(vus, ["debut", "debut", "debut", "lu"]);
+    }
+
+    #[test]
+    fn reglages_anciens_ou_incomplets() {
+        let d = Reglages::default();
+        assert_eq!((d.apparence, d.fond), (Apparence::Systeme, Fond::MicaAlt));
+        let r: Reglages = serde_json::from_str("{\"fond\":\"Acrylique\",\"hors_ligne\":true}").unwrap();
+        assert_eq!(r, Reglages { hors_ligne: true, ..Default::default() });
+        assert_eq!(Reglages { actualisation: 1, ..r.clone() }.intervalle(), Duration::from_secs(120));
+        assert!(Reglages { actualisation: 0, ..r }.intervalle() > Duration::from_secs(86_400 * 365));
+    }
+
+    #[test]
+    fn intervalle_change_en_route() {
+        let ((tx, rx), (te, re), (tj, rj)) = (channel(), channel(), channel());
+        thread::spawn(move || travailler(Box::new(Faux { ping: false, journal: tj }), rx, te, None, Duration::from_secs(3600), || (), SystemTime::now));
+        tx.send(Cmd::Connecter("u".into(), "x".into())).unwrap();
+        assert!(matches!(re.recv().unwrap(), Evt::Connecte(Ok(()))));
+        tx.send(Cmd::Intervalle(Duration::from_millis(100))).unwrap();
+        assert!(matches!(re.recv_timeout(Duration::from_secs(2)).unwrap(), Evt::Debut));
+        assert_eq!(rj.recv().unwrap(), "lire0");
+    }
+
+    #[test]
+    fn connexion_refusee_garde_le_mot_de_passe() {
+        assert!(!mdp_refuse("Routeur injoignable : l'ordinateur cible l'a expressément refusée. (os error 10061)"));
+        for x in ["Mot de passe refusé (not auth)", "Mot de passe refusé pour l'utilisateur « root »", "Mot de passe refusé par la Livebox"] { assert!(mdp_refuse(x)); }
+    }
+
+    #[test]
+    fn modifications_en_attente_superposees() {
+        let mut e = Etat { parefeu: Some(Parefeu::default()), ..Default::default() };
+        Action::Ping(true, false).anticiper(&mut e);
+        Action::Reserver("A".into(), "192.168.1.9".into()).anticiper(&mut e);
+        Action::Reserver("A".into(), "192.168.1.8".into()).anticiper(&mut e);
+        assert!(e.parefeu.as_ref().unwrap().ping4);
+        assert_eq!(e.reservations.len(), 1);
+        assert_eq!(e.reservations[0].ip, "192.168.1.8");
+    }
+}

@@ -1,0 +1,279 @@
+//! Carte du réseau : qui est relié à quel routeur, et par où.
+use crate::langue::{f, tr};
+use crate::{modele::*, theme::*};
+use eframe::egui::*;
+use std::collections::HashSet;
+
+/// Un routeur tel que la carte le voit.
+pub struct Source<'a> { pub id: &'a str, pub genre: &'a str, pub nom: &'a str, pub ip: &'a str, pub couleur: Color32, pub clients: Vec<Client> }
+
+#[derive(Debug)]
+/// Ce qui arrive par une même prise ou un même Wi-Fi : des appareils, et les routeurs secondaires avec les leurs.
+pub struct Groupe { pub lien: String, pub clients: Vec<Client>, pub noeuds: Vec<Noeud> }
+
+#[derive(Debug)]
+pub struct Noeud { pub id: String, pub genre: String, pub nom: String, pub ip: String, pub note: &'static str, pub couleur: Color32, pub groupes: Vec<Groupe>,
+    /// Routeur montré sans ses appareils : seulement leur nombre.
+    pub replie: Option<usize> }
+
+impl Noeud {
+    fn actifs(&self) -> usize { self.replie.unwrap_or_else(|| self.groupes.iter().map(|g| g.clients.iter().filter(|c| c.actif).count()).sum()) }
+}
+
+/// Carte d'un seul routeur : les routeurs secondaires reliés à lui restent, sans le détail de leurs appareils.
+pub fn replier(mut l: Vec<Noeud>) -> Vec<Noeud> {
+    l.truncate(1);
+    for n in l.iter_mut().flat_map(|n| &mut n.groupes).flat_map(|g| &mut g.noeuds) { n.replie = Some(n.actifs()); n.groupes.clear(); }
+    l
+}
+
+/// « Wi-Fi 2.4 » et « Wi-Fi 2,4 » selon le routeur : une seule écriture à l'écran.
+fn joli(lien: &str) -> String {
+    match lien { "" => "Liaison inconnue".into(), "Wi-Fi 2.4" | "Wi-Fi 2,4" => "Wi-Fi 2,4 GHz".into(), "Wi-Fi 5" => "Wi-Fi 5 GHz".into(), "Wi-Fi 6" => "Wi-Fi 6 GHz".into(), l => l.into() }
+}
+
+fn grouper(l: Vec<Client>, bornes: Vec<(String, Noeud)>) -> Vec<Groupe> {
+    let mut g: Vec<Groupe> = vec![];
+    for c in l {
+        let lien = joli(&c.lien);
+        match g.iter_mut().find(|g| g.lien == lien) { Some(g) => g.clients.push(c), None => g.push(Groupe { lien, clients: vec![c], noeuds: vec![] }) }
+    }
+    for (lien, n) in bornes {
+        match g.iter_mut().find(|g| g.lien == lien) { Some(g) => g.noeuds.push(n), None => g.push(Groupe { lien, clients: vec![], noeuds: vec![n] }) }
+    }
+    // Les câbles, puis le Wi-Fi, puis le reste.
+    g.sort_by_key(|g| (if g.lien.starts_with("Câble") { 0 } else if g.lien.starts_with("Wi-Fi") { 1 } else if g.lien == "Liaison inconnue" { 3 } else { 2 }, g.lien.clone()));
+    for g in &mut g { g.clients.sort_by_key(|c| (!c.actif, c.ip.parse::<std::net::Ipv4Addr>().map_or(u32::MAX, u32::from))); }
+    g
+}
+
+/// La première source est la box. Les autres sont accrochées à la prise ou au Wi-Fi par où elle les voit.
+/// Un routeur d'un autre réseau, que la box ne voit pas, reste à part.
+/// La box voit tout le monde sur ses propres prises : la borne qui voit vraiment un appareil a raison contre elle.
+pub fn organiser(sources: &[Source], hors_ligne: bool) -> Vec<Noeud> {
+    let Some((racine, bornes)) = sources.split_first() else { return vec![] };
+    let routeur = |c: &Client| sources.iter().any(|s| !c.ip.is_empty() && s.ip == c.ip);
+    let mut pris: HashSet<String> = HashSet::new();
+    let mut chez: Vec<Vec<Client>> = bornes.iter().map(|_| vec![]).collect();
+    // Le Wi-Fi d'abord : un appareil vu en câble par une borne peut être en Wi-Fi sur une autre.
+    for sans_fil in [true, false] {
+        for (i, b) in bornes.iter().enumerate() {
+            for c in b.clients.iter().filter(|c| c.actif && c.lien.starts_with("Wi-Fi") == sans_fil) {
+                let connu = racine.clients.iter().find(|x| x.mac == c.mac);
+                if c.mac.is_empty() || routeur(c) || connu.is_some_and(routeur) || !pris.insert(c.mac.clone()) { continue; }
+                let mut n = c.clone();
+                if let Some(x) = connu {
+                    // Un seul nom par appareil sur la carte : celui de la box.
+                    if !x.nom.is_empty() { n.nom = x.nom.clone(); }
+                    if n.ip.is_empty() { n.ip = x.ip.clone(); }
+                    n.details = x.details.clone();
+                    n.bloque = x.bloque;
+                }
+                chez[i].push(n);
+            }
+        }
+    }
+    let noeud = |s: &Source, note, l, b| Noeud { id: s.id.into(), genre: s.genre.into(), nom: s.nom.into(), ip: s.ip.into(), note, couleur: s.couleur, groupes: grouper(l, b), replie: None };
+    let (mut dedans, mut dehors) = (vec![], vec![]);
+    for (b, c) in bornes.iter().zip(chez) {
+        let vu = racine.clients.iter().find(|x| x.ip == b.ip);
+        if let Some(x) = vu.filter(|x| !x.lien.is_empty()) { dedans.push((joli(&x.lien), noeud(b, "", c, vec![]))); }
+        else if vu.is_none() && !ip_voisine(b.ip, racine.ip) { dehors.push(noeud(b, tr("autre réseau, pas vu par la box", "other network, not seen by the router"), c, vec![])); }
+        else if let Some(p) = prise_deduite(b, racine) { dedans.push((p, noeud(b, tr("prise déduite de ses appareils", "port deduced from its devices"), c, vec![]))); }
+        else { dedans.push((joli(""), noeud(b, "", c, vec![]))); }
+    }
+    let reste = racine.clients.iter().filter(|c| (c.actif || hors_ligne) && !pris.contains(&c.mac) && !routeur(c)).cloned().collect();
+    let mut l = vec![noeud(racine, "", reste, dedans)];
+    l.append(&mut dehors);
+    l
+}
+
+/// La box ne dit pas toujours où est branché un routeur, mais elle voit ses appareils en Wi-Fi arriver par une prise : c'est la sienne.
+fn prise_deduite(b: &Source, box_: &Source) -> Option<String> {
+    let mut n: std::collections::BTreeMap<&str, usize> = Default::default();
+    for c in b.clients.iter().filter(|c| c.actif && c.lien.starts_with("Wi-Fi")) {
+        if let Some(x) = box_.clients.iter().find(|x| x.mac == c.mac && x.actif && x.lien.starts_with("Câble")) { *n.entry(&x.lien).or_default() += 1; }
+    }
+    n.into_iter().max_by_key(|x| x.1).map(|x| joli(x.0))
+}
+
+/// Dessin de l'appareil, d'après son type donné par la box, sinon son nom.
+fn dessin(c: &Client) -> &'static str {
+    let t = c.details.iter().find(|d| d.0 == "Type").map_or("", |d| d.1.as_str()).to_lowercase();
+    let n = c.nom.to_lowercase();
+    let a = |l: &[&str]| l.iter().any(|m| t.contains(m) || n.contains(m));
+    if a(&["camera", "caméra", "ipcam", "-cam-"]) { "\u{E722}" }
+    else if a(&["printer", "imprimante"]) { "\u{E749}" }
+    else if a(&["game console", "xbox", "playstation", "switch"]) { "\u{E7FC}" }
+    else if a(&["tv", "set-top", "décodeur", "mediarenderer"]) { "\u{E7F4}" }
+    else if a(&["mobile", "phone", "galaxy", "pixel"]) { "\u{E8EA}" }
+    else if a(&["tablet"]) { "\u{E70A}" }
+    else if a(&["homeplug", "cpl", "sah ap"]) { "\u{E839}" }
+    else if a(&["nas", "mediaserver", "server"]) { "\u{EDA2}" }
+    else if a(&["notebook", "portable", "laptop"]) { "\u{E7F8}" }
+    else if a(&["volet", "clim", "led", "prise", "esp_", "light"]) { "\u{E80F}" }
+    else { "\u{E977}" }
+}
+
+pub enum Clic { Appareil(Box<Client>), Routeur(String) }
+
+const RETRAIT: f32 = 44.0;
+const TETE: f32 = 50.0;
+const PUCE: Vec2 = vec2(214.0, 42.0);
+const ECART: f32 = 6.0;
+const TITRE: f32 = 32.0;
+
+/// Texte sur une ligne, coupé s'il dépasse, centré en hauteur sur `p.y`.
+fn ecrire(ui: &Ui, p: Pos2, t: &str, police: FontId, c: Color32, max: f32) -> f32 {
+    let mut j = text::LayoutJob::simple_singleline(t.into(), police, c);
+    j.wrap = text::TextWrapping::truncate_at_width(max.max(0.0));
+    j.sections[0].format.valign = Align::Center;
+    let g = ui.fonts_mut(|f| f.layout_job(j));
+    let l = g.size().x;
+    ui.painter().galley(pos2(p.x, (p.y - g.size().y / 2.0).round()), g, c);
+    l
+}
+
+/// Dessine la carte. `filtre` (en minuscules) estompe ce qui ne correspond pas.
+pub fn dessiner(ui: &mut Ui, noeuds: &[Noeud], filtre: &str) -> Option<Clic> {
+    let mut clic = None;
+    let coin = ui.cursor().min;
+    let droite = coin.x + ui.available_width();
+    let mut y = coin.y;
+    for (k, n) in noeuds.iter().enumerate() {
+        if k > 0 { y += 14.0; }
+        y = dessiner_noeud(ui, n, pos2(coin.x, y), droite, filtre, &mut clic);
+    }
+    ui.allocate_rect(Rect::from_min_max(coin, pos2(droite, y + 8.0)), Sense::hover());
+    clic
+}
+
+fn branche() -> Stroke { Stroke::new(1.5_f32, voile(48)) }
+
+/// Un routeur et tout ce qui passe par lui, à partir de `coin`. Rend le bas du dessin.
+fn dessiner_noeud(ui: &mut Ui, n: &Noeud, coin: Pos2, droite: f32, filtre: &str, clic: &mut Option<Clic>) -> f32 {
+    let tete = Rect::from_min_max(coin, pos2(droite, coin.y + TETE));
+    let r = ui.interact(tete, ui.scope_id().with(("routeur", &n.id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    ui.painter().rect(tete, 6, voile(if r.hovered() { 26 } else { 18 }), Stroke::new(1.0_f32, voile(28)), StrokeKind::Inside);
+    let m = tete.center().y;
+    crate::logos::dans(ui, Rect::from_center_size(pos2(coin.x + 22.0, m), eframe::egui::vec2(30.0, 20.0)), &n.genre, &n.nom);
+    let mut tx = coin.x + 44.0;
+    tx += ecrire(ui, pos2(tx, m), &n.nom, FontId::new(15.0, gras()), encre(255), 300.0) + 10.0;
+    tx += ecrire(ui, pos2(tx, m), &n.ip, FontId::proportional(14.0), encre(165), 200.0) + 14.0;
+    ui.painter().circle_filled(pos2(tx, m), 5.0, n.couleur);
+    let total = n.actifs();
+    let mut suite = f!("{total} appareil{}" => "{total} device{}", if total > 1 { "s" } else { "" });
+    let secondaires: usize = n.groupes.iter().map(|g| g.noeuds.len()).sum();
+    if secondaires > 0 { suite += &f!(" et {secondaires} routeur{}" => " and {secondaires} router{}", if secondaires > 1 { "s" } else { "" }); }
+    if !n.note.is_empty() { suite += &format!("  ·  {}", n.note); }
+    ecrire(ui, pos2(tx + 14.0, m), &suite, FontId::proportional(14.0), encre(200), tete.right() - tx - 24.0);
+    if r.clicked() { *clic = Some(Clic::Routeur(n.id.clone())); }
+
+    let mut y = tete.bottom();
+    let (tronc, mut dernier) = (coin.x + 22.0, y);
+    for g in &n.groupes {
+        y += 8.0;
+        dernier = y + TITRE / 2.0;
+        ui.painter().line_segment([pos2(tronc, dernier), pos2(coin.x + RETRAIT, dernier)], branche());
+        y = dessiner_groupe(ui, g, &n.id, pos2(coin.x + RETRAIT, y), droite, filtre, clic);
+    }
+    if n.groupes.is_empty() && n.replie.is_none() {
+        ecrire(ui, pos2(coin.x + RETRAIT, y + 18.0), tr("Aucun appareil vu en ce moment.", "No device seen right now."), FontId::proportional(14.0), encre(150), droite - coin.x);
+        y += 32.0;
+    }
+    if dernier > tete.bottom() { ui.painter().line_segment([pos2(tronc, tete.bottom()), pos2(tronc, dernier)], branche()); }
+    y
+}
+
+/// Une prise ou un Wi-Fi : ses appareils, puis les routeurs secondaires branchés dessus.
+fn dessiner_groupe(ui: &mut Ui, g: &Groupe, routeur: &str, coin: Pos2, droite: f32, filtre: &str, clic: &mut Option<Clic>) -> f32 {
+    // Le cadre passe dessous, mais sa hauteur n'est connue qu'à la fin.
+    let cadre = ui.painter().add(Shape::Noop);
+    let milieu = coin.y + TITRE / 2.0;
+    let tronc = coin.x + 20.0;
+    ui.painter().text(pos2(tronc, milieu), Align2::CENTER_CENTER, if g.lien.starts_with("Wi-Fi") { "\u{E701}" } else if g.lien.starts_with("Câble") { "\u{E839}" } else { "\u{E9CE}" }, FontId::new(14.0, icones()), accent());
+    let l = ecrire(ui, pos2(coin.x + 36.0, milieu), &crate::langue::champ(&g.lien), FontId::new(14.0, gras()), encre(235), 300.0);
+    ecrire(ui, pos2(coin.x + 46.0 + l, milieu), &(g.clients.len() + g.noeuds.len()).to_string(), FontId::proportional(14.0), encre(165), 60.0);
+    // Une branche descend vers les routeurs secondaires : les appareils lui laissent la place.
+    let gauche = coin.x + if g.noeuds.is_empty() { 10.0 } else { RETRAIT };
+    let place = droite - 10.0 - gauche;
+    let colonnes = (((place + ECART) / (PUCE.x + ECART)).floor() as usize).max(1);
+    // Les puces remplissent la largeur : pas de trou à droite.
+    let puce = vec2(((place + ECART) / colonnes as f32 - ECART).floor(), PUCE.y);
+    for (i, c) in g.clients.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(gauche + (i % colonnes) as f32 * (puce.x + ECART), coin.y + TITRE + (i / colonnes) as f32 * (PUCE.y + ECART)), puce);
+        if ui.is_rect_visible(r) { dessiner_puce(ui, c, (routeur, i), r, filtre, clic); }
+    }
+    let mut y = coin.y + TITRE + g.clients.len().div_ceil(colonnes) as f32 * (PUCE.y + ECART);
+    let mut dernier = 0.0;
+    for (k, n) in g.noeuds.iter().enumerate() {
+        if k > 0 || !g.clients.is_empty() { y += 4.0; }
+        dernier = y + TETE / 2.0;
+        ui.painter().line_segment([pos2(tronc, dernier), pos2(gauche, dernier)], branche());
+        y = dessiner_noeud(ui, n, pos2(gauche, y), droite - 10.0, filtre, clic) + 6.0;
+    }
+    if dernier > 0.0 { ui.painter().line_segment([pos2(tronc, coin.y + TITRE - 5.0), pos2(tronc, dernier)], branche()); }
+    let zone = Rect::from_min_max(coin, pos2(droite, y + 4.0));
+    ui.painter().set(cadre, epaint::RectShape::new(zone, 6, fond_carte(), bord_carte(), StrokeKind::Inside));
+    zone.bottom()
+}
+
+fn dessiner_puce(ui: &mut Ui, c: &Client, (routeur, i): (&str, usize), r: Rect, filtre: &str, clic: &mut Option<Clic>) {
+    let trouve = filtre.is_empty() || format!("{} {} {}", c.nom, c.ip, c.mac).to_lowercase().contains(filtre);
+    let force = if !trouve { 0.25 } else if c.actif { 1.0 } else { 0.55 };
+    let rep = ui.interact(r, ui.scope_id().with(("appareil", routeur, &c.mac, i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    ui.painter().rect_filled(r, 5, voile(if rep.hovered() { 28 } else if !filtre.is_empty() && trouve { 24 } else { 12 }));
+    ui.painter().text(pos2(r.left() + 20.0, r.center().y), Align2::CENTER_CENTER, dessin(c), FontId::new(16.0, icones()), encre(220).gamma_multiply(force));
+    let nom = if c.nom.is_empty() { &c.mac } else { &c.nom };
+    ecrire(ui, pos2(r.left() + 38.0, r.top() + 13.0), nom, FontId::proportional(14.0), encre(245).gamma_multiply(force), r.width() - 58.0);
+    let detail = match c.signal { Some(s) if c.actif => format!("{}   {s} dBm", c.ip), _ if !c.actif => f!("{}   hors ligne" => "{}   offline", c.ip).trim_start().into(), _ if c.ip.is_empty() => c.mac.clone(), _ => c.ip.clone() };
+    ecrire(ui, pos2(r.left() + 38.0, r.top() + 30.0), &detail, FontId::proportional(12.0), encre(165).gamma_multiply(force), r.width() - 58.0);
+    let etat = if c.bloque { rouge() } else if !c.actif { encre(160) } else { match c.signal { Some(s) if s <= -76 => rouge(), Some(s) if s <= -65 => orange(), _ => vert() } };
+    ui.painter().circle_filled(pos2(r.right() - 12.0, r.center().y), 4.0, etat.gamma_multiply(force));
+    if rep.clicked() { *clic = Some(Clic::Appareil(Box::new(c.clone()))); }
+    rep.on_hover_text(format!("{nom}\n{}\n{}{}", c.ip, c.mac, if c.bloque { tr("\nInternet bloqué", "\nInternet blocked") } else { "" }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn c(nom: &str, ip: &str, mac: &str, lien: &str, actif: bool) -> Client { Client { nom: nom.into(), ip: ip.into(), mac: mac.into(), lien: lien.into(), actif, ..Default::default() } }
+
+    #[test]
+    fn chaque_appareil_une_seule_fois_et_au_bon_endroit() {
+        let s = |id, ip, clients| Source { id, genre: "", nom: id, ip, couleur: vert(), clients };
+        let l = [
+            s("box", "10.0.0.1", vec![c("borne", "10.0.0.2", "B", "Câble 4", true), c("pc", "10.0.0.5", "P", "Câble 1", true), c("tel", "10.0.0.6", "T", "Câble 4", true),
+                c("cam", "10.0.0.7", "K", "Câble 4", false), c("eteint", "10.0.0.8", "E", "", false)]),
+            // La borne voit le téléphone en Wi-Fi, la caméra que la box croit éteinte, et la box elle-même.
+            s("borne", "10.0.0.2", vec![c("", "", "T", "Wi-Fi 5", true), c("K", "10.0.0.7", "K", "Câble", true), c("", "10.0.0.1", "X", "Câble", true)]),
+        ];
+        let n = organiser(&l, false);
+        let vus = |n: &Noeud| n.groupes.iter().map(|g| (g.lien.clone(), g.clients.iter().map(|c| c.nom.clone()).collect::<Vec<_>>())).collect::<Vec<_>>();
+        assert_eq!(vus(&n[0]), [("Câble 1".to_string(), vec!["pc".to_string()]), ("Câble 4".to_string(), vec![])]);
+        // La borne est accrochée à la prise de la box où elle est branchée.
+        assert_eq!((n.len(), n[0].groupes[1].lien.as_str(), n[0].groupes[1].noeuds.len()), (1, "Câble 4", 1));
+        assert_eq!(vus(&n[0].groupes[1].noeuds[0]), [("Câble".into(), vec!["cam".to_string()]), ("Wi-Fi 5 GHz".into(), vec!["tel".to_string()])]);
+        // Carte de la box seule : la borne reste, le téléphone et la caméra ne sont plus qu'un nombre.
+        let seule = replier(organiser(&l, false));
+        let b = &seule[0].groupes[1].noeuds[0];
+        assert_eq!((vus(&seule[0]), b.id.as_str(), b.groupes.len(), b.replie), (vus(&n[0]), "borne", 0, Some(2)));
+        assert_eq!(vus(&organiser(&l, true)[0]).last().unwrap(), &("Liaison inconnue".to_string(), vec!["eteint".to_string()]));
+    }
+
+    #[test]
+    fn prise_retrouvee_par_les_appareils() {
+        let l = [Source { id: "box", genre: "", nom: "box", ip: "10.0.0.1", couleur: Color32::GREEN, clients: vec![c("borne", "10.0.0.2", "B", "", true), c("tel", "10.0.0.6", "T", "Câble 3", true)] },
+            Source { id: "borne", genre: "", nom: "borne", ip: "10.0.0.2", couleur: Color32::GREEN, clients: vec![c("", "", "T", "Wi-Fi 5", true)] }];
+        let n = organiser(&l, false);
+        assert_eq!((n[0].groupes.len(), n[0].groupes[0].lien.as_str(), n[0].groupes[0].noeuds.len()), (1, "Câble 3", 1));
+    }
+
+    #[test]
+    fn meme_reseau_ou_non() {
+        let s = |id, ip| Source { id, genre: "", nom: id, ip, couleur: Color32::GREEN, clients: vec![] };
+        // Pas vue par la box mais même réseau : liaison inconnue. Autre réseau : à part.
+        let n = organiser(&[s("box", "10.0.0.1"), s("borne", "10.0.0.2"), s("ailleurs", "10.9.9.1")], false);
+        assert_eq!((n.len(), n[0].groupes[0].lien.as_str(), n[0].groupes[0].noeuds[0].id.as_str(), n[1].id.as_str()), (2, "Liaison inconnue", "borne", "ailleurs"));
+    }
+}

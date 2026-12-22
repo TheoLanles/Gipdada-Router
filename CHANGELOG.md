@@ -1,0 +1,63 @@
+# Changelog
+
+## 0.6.0
+
+- Application en français ou en anglais : selon la langue de Windows, ou au choix dans Paramètres. L'installateur .exe aussi.
+
+## 0.5.4
+
+- Carte d'un routeur principal : les routeurs secondaires reliés à lui y sont aussi, avec le nombre de leurs appareils. Un clic ouvre leur propre carte.
+
+## 0.5.3
+
+- Ordre des routeurs au choix : garde le clic gauche appuyé sur un routeur et déplace-le, dans le menu ou sur l'accueil. L'ordre est le même aux deux endroits.
+- Logo de la marque de chaque routeur (Orange, Free, OpenWrt, Xiaomi, TP-Link…), dans le menu, l'accueil, la découverte et la carte. Icône neutre pour les autres.
+- Aucune marque n'est obligatoire : une OpenWrt ou une Freebox seule remplit l'accueil, la carte et les appareils comme une Livebox.
+- OpenWrt : marche aussi sans Wi-Fi (mini PC), avec le 6 GHz, et avec les versions d'avant la 21.
+- Découverte : essaie d'abord le routeur par défaut, puis toutes les cartes réseau du PC (VPN, machines virtuelles, deuxième réseau), et les réseaux plus grands que 254 adresses.
+- Livebox : les autres modèles que la 5 n'ont pas les mêmes noms d'interfaces, l'application s'y adapte.
+- Fonctionne sur un PC neuf sans installer de composant Microsoft en plus. Si la fenêtre ne peut pas s'ouvrir, un message le dit.
+
+## 0.5.2
+
+- Cartographie générale : un routeur secondaire est accroché à la prise de la box où il est branché, avec ses propres appareils. Un routeur d'un autre réseau reste à part.
+- Page d'un routeur : la carte est dans l'onglet Appareils, avec un bouton pour passer de la liste à la carte.
+- Fond de la fenêtre : Mica, Mica Alt ou Simple (sans transparence). Acrylique est retiré.
+
+## 0.5.1
+
+- Thème clair complet : l'application suit le mode de Windows, ou reste en clair ou en sombre (Paramètres).
+- Fond de la fenêtre au choix : Mica, Mica Alt (par défaut) ou Acrylique.
+- Le bouton de mise à jour dit ce qu'il fait, avec l'icône de Windows Update : pastille jaune pour une petite version, rouge pour une grosse.
+- Accueil : cliquer sur un routeur ouvre sa page.
+- Logo redessiné d'après le premier.
+
+## 0.5.0
+
+### Nouveau
+- Cartographie : qui est relié à quel routeur, pour toute la maison (menu de gauche) ou pour un seul routeur (onglet à côté d'Appareils).
+- Wi-Fi : QR code pour rejoindre le réseau, et partage de la connexion par la fenêtre de partage de Windows (nom et mot de passe, ou fichier de connexion automatique pour iPhone, iPad et Mac).
+- Mise à jour automatique : la nouvelle version se télécharge en arrière-plan, un bouton redémarre l'application pour l'installer. À couper dans Paramètres.
+- Installateurs EXE et MSI (Windows 64 bits), pour tout le PC ou seulement pour l'utilisateur.
+- Nouveau logo, et l'application s'appelle maintenant « Gipdada-Router ».
+
+### Changé
+- L'actualisation automatique d'un routeur déjà connecté ne s'affiche plus en bas, sauf si elle échoue.
+- À la sortie de veille du PC, les routeurs sont relus ou reconnectés tout seuls.
+- Renommer un appareil demande sur quels routeurs le faire, celui de la page étant coché. Un routeur qui ne sait pas garder un nom l'a dans l'application.
+- L'analyse signale un appareil que la box croit hors ligne alors qu'il répond.
+
+### Corrigé
+- Un appareil renommé depuis la page d'un autre routeur l'était sur la box.
+- Le résultat de la dernière modification réapparaissait à la lecture suivante.
+- Une réponse vide de la Livebox passait pour un mot de passe refusé, et l'effaçait.
+
+## 0.4.1
+- Textes, champs et boutons alignés partout. Le menu « … » reste ouvert pendant qu'on écrit.
+
+## 0.4.0
+- Freebox, box SFR, OpenWrt en routeur principal, et toute autre box par UPnP (ports seulement).
+- Nom d'utilisateur modifiable. Une adresse cliquée est copiée.
+
+## 0.3.0
+- Journal, paramètres, analyse des appareils avec nmap.

@@ -1,0 +1,72 @@
+<!-- Installateur .msi (WiX 5). Compilé par construire.ps1, qui donne Version et Exe. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Gipdada-Router" Manufacturer="Gipdada" Version="$(Version)" Language="1036" Codepage="1252"
+           UpgradeCode="E3B7F0B4-3C2C-4E7E-9C55-2D9B8F6A1D34" Scope="perUserOrMachine" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente est déjà installée." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="icone.ico" SourceFile="..\ressources\icone.ico" />
+    <Property Id="ARPPRODUCTICON" Value="icone.ico" />
+
+    <!-- Tout le PC par défaut ; une installation « pour moi » déjà là garde son choix. -->
+    <Property Id="WixAppFolder" Value="WixPerMachineFolder" />
+    <Property Id="ApplicationFolderName" Value="Gipdada-Router" />
+    <Property Id="DEJA_MOI" Secure="yes">
+      <RegistrySearch Root="HKCU" Key="Software\Gipdada\Router" Name="Dossier" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="WixAppFolder" Value="WixPerUserFolder" After="AppSearch" Sequence="ui" Condition="DEJA_MOI" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="DOSSIER" Name="Gipdada-Router">
+        <Component Id="App" Guid="5A0B7D86-07F5-4E0B-8D50-0B2E4C3C9F11">
+          <File Source="$(Exe)" Name="Gipdada-Router.exe" />
+          <RegistryValue Root="HKMU" Key="Software\Gipdada\Router" Name="Installation" Value="msi" KeyPath="yes" />
+          <!-- Sans la barre finale que Windows Installer ajoute : l'app compare des dossiers, les deux écritures lui vont. -->
+          <RegistryValue Root="HKMU" Key="Software\Gipdada\Router" Name="Dossier" Value="[DOSSIER]" />
+          <RemoveFolder Id="DossierVide" On="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="Raccourci" Guid="B1E0C6A3-9A8F-4F0C-8A87-1C61D8C0A2B5">
+        <Shortcut Id="Menu" Name="Gipdada-Router" Target="[DOSSIER]Gipdada-Router.exe" WorkingDirectory="DOSSIER" Icon="icone.ico" />
+        <RegistryValue Root="HKMU" Key="Software\Gipdada\Router" Name="Raccourci" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Tout"><ComponentRef Id="App" /><ComponentRef Id="Raccourci" /></Feature>
+
+    <UI Id="Choix">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <DialogRef Id="ErrorDlg" /><DialogRef Id="FatalError" /><DialogRef Id="FilesInUse" /><DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" /><DialogRef Id="ProgressDlg" /><DialogRef Id="ResumeDlg" /><DialogRef Id="UserExit" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallScopeDlg" Condition="NOT Installed AND NOT PATCH" />
+      <Publish Dialog="InstallScopeDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Property="MSIINSTALLPERUSER" Value="{}" Order="1" Condition='WixAppFolder = "WixPerMachineFolder"' />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Property="ALLUSERS" Value="1" Order="2" Condition='WixAppFolder = "WixPerMachineFolder"' />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Property="DOSSIER" Value="[ProgramFiles64Folder]Gipdada-Router\" Order="3" Condition='WixAppFolder = "WixPerMachineFolder"' />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Property="ALLUSERS" Value="2" Order="4" Condition='WixAppFolder = "WixPerUserFolder"' />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Property="MSIINSTALLPERUSER" Value="1" Order="5" Condition='WixAppFolder = "WixPerUserFolder"' />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Property="DOSSIER" Value="[LocalAppDataFolder]Programs\Gipdada-Router\" Order="6" Condition='WixAppFolder = "WixPerUserFolder"' />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Event="SetTargetPath" Value="DOSSIER" Order="7" />
+      <!-- La version déjà installée se cherche dans la portée choisie. -->
+      <Publish Dialog="InstallScopeDlg" Control="Next" Event="DoAction" Value="FindRelatedProducts" Order="8" />
+      <Publish Dialog="InstallScopeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="9" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="InstallScopeDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+    <WixVariable Id="WixUIBannerBmp" Value="..\ressources\msi-bandeau.jpg" />
+    <WixVariable Id="WixUIDialogBmp" Value="..\ressources\msi-fond.jpg" />
+    <WixVariable Id="WixUISupportPerUser" Value="1" />
+    <WixVariable Id="WixUISupportPerMachine" Value="1" />
+  </Package>
+</Wix>
