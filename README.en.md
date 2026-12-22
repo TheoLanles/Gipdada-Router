@@ -4,25 +4,39 @@
 
 [Français](README.md) · English
 
-**A Windows app to control your Livebox 5, and the other routers in your home, without the waiting.**
+**A Windows application to manage the Livebox 5 and other home routers, without waiting in front of the screen.**
 
-## Why
+## Overview
 
-The web interface of the Livebox 5 (the router of the French provider Orange) is slow. Each setting has to be validated by the box before you can move on to the next one, and you have to wait in front of the page every time.
+The web interface of the Livebox 5 (the router of the French provider Orange) is slow: each setting has to be validated by the box before moving on to the next one, which means a wait after every change.
 
-Gipdada-Router was made to fix that:
+Gipdada-Router was designed to address this:
 
-- **The last read stays on screen.** Everything shows up as soon as you open the app, while it reads the box again in the background.
-- **A queue.** Make your changes one after another without waiting: the app sends them one by one, in order, and tells you when each is done.
-- **A slow router blocks nothing.** Each one is handled separately, so the window stays smooth.
+- **Immediate display.** The last known state is shown on opening, while the application queries the box in the background.
+- **Queue.** Changes can be made one after another without waiting: the application sends them one by one, in order, and reports when each is complete.
+- **Independent handling.** Each router is processed separately: a slow device blocks neither the window nor the others.
 
-The Livebox still takes the same time to apply a setting: what goes away is the waiting in front of the screen.
+The time the Livebox needs to apply a setting is unchanged; only the wait in front of the screen disappears.
 
-The project then opened up to other routers. No Livebox is required: a Freebox or an OpenWrt router alone is enough.
+The project now supports other routers. A Livebox is not required: a Freebox or an OpenWrt router alone is enough.
 
-![Home page, with sample data](docs/accueil-en.png)
+## Interface
 
-![Network map, with sample data](docs/carte-en.png)
+The application follows the style of the Windows 11 interface: Mica and Mica Alt effects, system icons and fonts, Windows accent colour, light and dark themes. A plain background without transparency is also available. The interface is available in English and French.
+
+The screenshots below show a fictitious network.
+
+**Home**
+
+![Home page](docs/accueil-en.png)
+
+**Network map**
+
+![Network map](docs/carte-en.png)
+
+**Port configuration**
+
+![Port configuration](docs/ports-en.png)
 
 ## Supported routers
 
@@ -46,37 +60,37 @@ The project then opened up to other routers. No Livebox is required: a Freebox o
 | Turn UPnP on or off | ✅ | ✅ | ✅ ⁵ | ➖ | ❌ | ❌ | ❌ |
 | Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
 | Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Tried on a real device** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | reading only |
+| **Tested on a real device** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | reading only |
 
 1. Connection status and public IP address only.
 2. Devices on this router's own Wi-Fi only.
-3. When the router cannot store a name, the app can remember it on the PC.
+3. When the router cannot store a name, the application can store it on the PC.
 4. Band by band.
 5. If the `miniupnpd` package is installed.
 
-**Good to know before trying**
+**Known limitations**
 
-- On real devices, mostly reading and renaming have been checked. Freebox, SFR Box and OpenWrt as main router were written from their documentation and tested against fake routers. Feedback from real models is welcome in the [Issues](../../issues).
+- On real devices, reading and renaming are the main functions verified so far. Support for Freebox, SFR Box and OpenWrt as main router is based on their documentation and has only been tested with simulated routers. Feedback from real models is welcome in the [Issues](../../issues).
 - "Others": Bbox, TP-Link, ASUS, Netgear and any router with UPnP enabled.
 - A router whose page only answers over HTTPS is not recognised yet.
-- The app contains no telephony command, and asks for confirmation before cutting anything off.
+- The app contains no telephony command, and asks for confirmation before any action that causes an interruption.
 
-## Install
+## Installation
 
-Download one of the two files from the [latest release](../../releases/latest), for 64-bit Windows 10 or 11:
+Two installers are available in the [latest release](../../releases/latest), for 64-bit Windows 10 and 11:
 
 - `…-x64-setup.exe`: classic installer
 - `…-x64.msi`: the same as a Windows Installer package (its screens are in French)
 
-Both can install for the whole PC (default, needs an administrator account) or for your account only. They are not signed: Windows SmartScreen may ask you to click "More info", then "Run anyway".
+Installation can cover the whole PC (default, requires an administrator account) or the current user only. As the files are not signed, Windows SmartScreen may display a warning: select "More info", then "Run anyway".
 
-On first launch, click **Find my routers**, add yours and sign in. The interface is in English or French, following Windows or your choice in Settings.
+On first launch, the **Find my routers** button detects the devices on the network. The desired routers can then be added and their credentials entered. The language follows Windows and can be changed in the settings.
 
-At startup the app checks for a new version, downloads it and verifies its checksum. Nothing installs without a click, and your data is kept.
+At each startup, the application checks for a new version, downloads it and verifies its checksum. Nothing is installed without approval, and data is preserved.
 
-## Data
+## Data and privacy
 
-Nothing is sent anywhere but to your routers, except the update check on GitHub, which can be turned off in Settings.
+The application only communicates with the routers and devices on the local network, except for the update check on GitHub, which can be turned off in the settings.
 
 - Settings, last reads, log and scans: `%LOCALAPPDATA%\ControleReseau\`
 - Router passwords: Windows Credential Manager ("ControleReseau" service)
@@ -84,7 +98,7 @@ Nothing is sent anywhere but to your routers, except the update check on GitHub,
 
 ## Scanning with Nmap
 
-The "Scan" page looks for a device's open ports with [Nmap](https://nmap.org), created by Gordon "Fyodor" Lyon and developed by the Nmap Project. You install it yourself: this project neither ships nor downloads it, and everything else works without it. Only scan your own network: the app only accepts home addresses.
+The "Scan" page looks for a device's open ports with [Nmap](https://nmap.org), created by Gordon "Fyodor" Lyon and developed by the Nmap Project. Nmap must be installed separately: this project neither ships nor downloads it, and all other functions remain available without it. Scans must be limited to one's own network; the application only accepts local addresses.
 
 ## Build
 

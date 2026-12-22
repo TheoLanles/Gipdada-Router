@@ -4,25 +4,39 @@
 
 Français · [English](README.en.md)
 
-**Une application Windows pour contrôler sa Livebox 5, et les autres routeurs de la maison, sans attendre.**
+**Application Windows de gestion de la Livebox 5 et des autres routeurs domestiques, sans temps d'attente à l'écran.**
 
-## Pourquoi
+## Présentation
 
-L'interface web de la Livebox 5 est lente. Chaque réglage doit être validé par la box avant de pouvoir passer au suivant, et il faut attendre devant la page à chaque fois.
+L'interface web de la Livebox 5 est lente : chaque réglage doit être validé par la box avant de pouvoir passer au suivant, ce qui impose une attente à chaque modification.
 
-Gipdada-Router est né pour régler ça :
+Gipdada-Router a été conçu pour répondre à ce problème :
 
-- **La dernière lecture reste à l'écran.** Tout s'affiche dès l'ouverture, pendant que l'application relit la box en arrière-plan.
-- **Une file d'attente.** Tu enchaînes tes modifications sans attendre : l'application les envoie une par une, dans l'ordre, et te dit quand chacune est faite.
-- **Un routeur lent ne bloque rien.** Chacun est géré à part, la fenêtre reste fluide.
+- **Affichage immédiat.** La dernière lecture est affichée dès l'ouverture, pendant que l'application interroge la box en arrière-plan.
+- **File d'attente.** Les modifications peuvent être enchaînées sans attendre : l'application les envoie une par une, dans l'ordre, et signale la fin de chacune.
+- **Gestion indépendante.** Chaque routeur est traité séparément : un appareil lent ne bloque ni la fenêtre ni les autres.
 
-La Livebox met toujours le même temps à appliquer un réglage : c'est l'attente devant l'écran qui disparaît.
+Le temps nécessaire à la Livebox pour appliquer un réglage reste le même ; seule l'attente devant l'écran disparaît.
 
-Le projet s'est ensuite ouvert aux autres routeurs. Aucune Livebox n'est nécessaire : une Freebox ou un routeur OpenWrt seul suffit.
+Le projet prend désormais en charge d'autres routeurs. La présence d'une Livebox n'est pas requise : une Freebox ou un routeur OpenWrt seul suffit.
 
-![Accueil, avec des données d'exemple](docs/accueil-fr.png)
+## Interface
 
-![Cartographie du réseau, avec des données d'exemple](docs/carte-fr.png)
+L'application reprend le style de l'interface de Windows 11 : effets Mica et Mica Alt, icônes et polices du système, couleur d'accentuation de Windows, thèmes clair et sombre. Un fond uni sans transparence est également proposé. L'interface est disponible en français et en anglais.
+
+Les captures ci-dessous présentent un réseau fictif.
+
+**Accueil**
+
+![Page d'accueil](docs/accueil-fr.png)
+
+**Cartographie du réseau**
+
+![Cartographie du réseau](docs/carte-fr.png)
+
+**Configuration des ports**
+
+![Configuration des ports](docs/ports-fr.png)
 
 ## Routeurs compatibles
 
@@ -46,39 +60,39 @@ Le projet s'est ensuite ouvert aux autres routeurs. Aucune Livebox n'est nécess
 | Activer ou couper l'UPnP | ✅ | ✅ | ✅ ⁵ | ➖ | ❌ | ❌ | ❌ |
 | Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
 | Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Essayé sur un vrai appareil** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | lecture seulement |
+| **Testé sur un appareil réel** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | lecture seulement |
 
 1. État de la connexion et adresse IP publique seulement.
 2. Appareils en Wi-Fi sur ce routeur seulement.
-3. Quand le routeur ne sait pas garder un nom, l'application peut le retenir sur le PC.
+3. Quand le routeur ne sait pas garder un nom, l'application peut le conserver sur le PC.
 4. Bande par bande.
 5. Si le paquet `miniupnpd` est installé.
 
-**À savoir avant d'essayer**
+**Limites connues**
 
-- Sur les vrais appareils, ce sont surtout les lectures et le changement de nom qui ont été vérifiés. Freebox, box SFR et OpenWrt en routeur principal sont écrits d'après leur documentation et essayés contre de faux routeurs. Un retour sur un vrai modèle est bienvenu dans les [Issues](../../issues).
+- Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La prise en charge de la Freebox, de la box SFR et d'OpenWrt en routeur principal repose sur leur documentation et n'a été testée qu'avec des routeurs simulés. Les retours sur des modèles réels sont bienvenus dans les [Issues](../../issues).
 - « Autres » : Bbox, TP-Link, ASUS, Netgear et toute box dont l'UPnP est activé.
 - Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu.
-- L'application ne contient aucune commande de téléphonie, et demande confirmation avant de couper quelque chose.
+- L'application ne contient aucune commande de téléphonie, et demande une confirmation avant toute action entraînant une coupure.
 
-## Installer
+## Installation
 
-Télécharge l'un des deux fichiers dans les [versions publiées](../../releases/latest), pour Windows 10 ou 11 en 64 bits :
+Deux installateurs sont disponibles dans les [versions publiées](../../releases/latest), pour Windows 10 et 11 en 64 bits :
 
 - `…-x64-setup.exe` : installateur classique
 - `…-x64.msi` : même chose au format Windows Installer
 
-Les deux proposent tout le PC (par défaut, demande un compte administrateur) ou seulement ton compte. Ils ne sont pas signés : Windows SmartScreen peut demander « Informations complémentaires », puis « Exécuter quand même ».
+L'installation peut concerner tout le PC (par défaut, avec un compte administrateur) ou uniquement l'utilisateur actuel. Les fichiers n'étant pas signés, Windows SmartScreen peut afficher un avertissement : sélectionner « Informations complémentaires », puis « Exécuter quand même ».
 
-Au premier lancement, clique sur **Chercher mes routeurs**, ajoute les tiens et connecte-toi. L'interface est en français ou en anglais, selon Windows ou ton choix dans Paramètres.
+Au premier lancement, le bouton **Chercher mes routeurs** détecte les appareils du réseau. Il reste à ajouter les routeurs souhaités et à saisir leurs identifiants. La langue suit celle de Windows et peut être modifiée dans les paramètres.
 
-Au lancement, l'application regarde s'il y a une nouvelle version, la télécharge et vérifie son empreinte. Rien ne s'installe sans clic, et tes données sont gardées.
+À chaque démarrage, l'application recherche une nouvelle version, la télécharge et vérifie son empreinte. Aucune installation n'est effectuée sans validation, et les données sont conservées.
 
-MSI sans fenêtre : `msiexec /i fichier.msi /qn ALLUSERS=1` pour tout le PC (console administrateur), `ALLUSERS=2 MSIINSTALLPERUSER=1` pour l'utilisateur.
+Installation silencieuse du MSI : `msiexec /i fichier.msi /qn ALLUSERS=1` pour tout le PC (console administrateur), `ALLUSERS=2 MSIINSTALLPERUSER=1` pour l'utilisateur.
 
-## Données
+## Données et confidentialité
 
-Rien n'est envoyé ailleurs qu'à tes routeurs, sauf la recherche de mise à jour sur GitHub, qui se coupe dans Paramètres.
+L'application communique uniquement avec les routeurs et les appareils du réseau local, à l'exception de la recherche de mises à jour sur GitHub, qui peut être désactivée dans les paramètres.
 
 - Réglages, dernières lectures, journal et analyses : `%LOCALAPPDATA%\ControleReseau\`
 - Mots de passe des routeurs : Gestionnaire d'identification de Windows (service « ControleReseau »)
@@ -86,9 +100,9 @@ Rien n'est envoyé ailleurs qu'à tes routeurs, sauf la recherche de mise à jou
 
 ## Analyse avec Nmap
 
-La page « Analyser » cherche les ports ouverts d'un appareil avec [Nmap](https://nmap.org), créé par Gordon « Fyodor » Lyon et développé par le projet Nmap. Il faut l'installer soi-même : il n'est ni fourni ni téléchargé par ce projet, et tout le reste marche sans lui. N'analyse que ton propre réseau : l'application n'accepte que des adresses de la maison.
+La page « Analyser » cherche les ports ouverts d'un appareil avec [Nmap](https://nmap.org), créé par Gordon « Fyodor » Lyon et développé par le projet Nmap. Nmap doit être installé séparément : il n'est ni fourni ni téléchargé par ce projet, et les autres fonctions restent disponibles sans lui. L'analyse doit se limiter à son propre réseau ; l'application n'accepte que des adresses locales.
 
-## Compiler
+## Compilation
 
 ```
 cargo test
@@ -102,7 +116,7 @@ Essais sans toucher aux vraies données : variables `RESEAU_DOSSIER` (autre doss
 
 En console, lecture seule, mot de passe dans `RESEAU_MDP` : `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|upnp> <IP>`, et `gipdada-router --analyser <IP> [complet]`.
 
-Publier une version : changer `version` dans `Cargo.toml`, lancer `cargo build`, écrire son passage dans `CHANGELOG.md`, puis envoyer l'étiquette `v` suivie du même numéro. GitHub compile, construit les installateurs et publie.
+Publication d'une version : modifier `version` dans `Cargo.toml`, lancer `cargo build`, écrire son passage dans `CHANGELOG.md`, puis pousser l'étiquette `v` suivie du même numéro. GitHub compile, construit les installateurs et publie.
 
 ## Crédits
 
