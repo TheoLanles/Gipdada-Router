@@ -20,6 +20,8 @@ The time the Livebox needs to apply a setting is unchanged; only the wait in fro
 
 The project now supports other routers. A Livebox is not required: a Freebox or an OpenWrt router alone is enough.
 
+The application is written in [Rust](https://www.rust-lang.org): a lightweight native program, with no embedded browser.
+
 ## Interface
 
 The application follows the style of the Windows 11 interface: Mica and Mica Alt effects, system icons and fonts, Windows accent colour, light and dark themes. A plain background without transparency is also available. The interface is available in English and French.

@@ -20,6 +20,8 @@ Le temps nécessaire à la Livebox pour appliquer un réglage reste le même ; s
 
 Le projet prend désormais en charge d'autres routeurs. La présence d'une Livebox n'est pas requise : une Freebox ou un routeur OpenWrt seul suffit.
 
+L'application est écrite en [Rust](https://www.rust-lang.org/fr) : un programme natif et léger, sans navigateur intégré.
+
 ## Interface
 
 L'application reprend le style de l'interface de Windows 11 : effets Mica et Mica Alt, icônes et polices du système, couleur d'accentuation de Windows, thèmes clair et sombre. Un fond uni sans transparence est également proposé. L'interface est disponible en français et en anglais.
