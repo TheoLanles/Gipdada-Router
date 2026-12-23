@@ -60,8 +60,8 @@ Les captures ci-dessous présentent un réseau fictif.
 | Bloquer Internet pour un appareil | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
 | Réveil à distance (Wake-on-LAN) | ✅ | ✅ | ✅ | ❌ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
-| Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Horaires du Wi-Fi | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -71,21 +71,21 @@ Les captures ci-dessous présentent un réseau fictif.
 | Éjecter un appareil du Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | QR code et partage du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
 | Ouvrir et fermer des ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Niveau du pare-feu | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Réponse au ping, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Activer ou couper l'UPnP | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Réponse au ping, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
+| Activer ou couper l'UPnP | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
+| Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
+| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | DynDNS, sauvegarde, historique des redémarrages | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Normes Wi-Fi acceptées | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Normes Wi-Fi acceptées | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Ports Ethernet : vitesse, débit en direct | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
 | Journal des appels (lecture seule) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Nom du routeur | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Services, journal du routeur, fuseau horaire | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Voyants | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Testé sur un appareil réel** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | lecture seulement |
+| **Testé sur un appareil réel** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | lecture seulement |
 
 1. État de la connexion et adresse IP publique seulement.
 2. Appareils en Wi-Fi sur ce routeur seulement.
@@ -95,6 +95,7 @@ Les captures ci-dessous présentent un réseau fictif.
 6. Quand le routeur Xiaomi est le routeur principal, pas en point d'accès.
 7. Selon les modèles.
 8. Toutes les prises comptées ensemble.
+9. Formats relevés sur une Bbox Wi-Fi 7 (F@st5696b). Les réglages n'ont pas encore été essayés sur une vraie box.
 
 **Limites connues**
 

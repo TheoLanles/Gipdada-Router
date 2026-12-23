@@ -160,7 +160,7 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
     }
     let marque = marque(&format!("{entetes}{}", balise_titre(&corps).unwrap_or_default()));
     let essai = |url: String| match http.get(&url).call() { Ok(r) | Err(ureq::Error::Status(_, r)) => Some((r.status(), r.into_string().unwrap_or_default())), Err(_) => None };
-    if marque == Some("Bbox") || tout.contains("mabbox.bytel.fr") { return trouve(Some("bbox"), "Bbox".into(), neuf().into()); }
+    if marque == Some("Bbox") || tout.contains("mabbox.bytel.fr") { return trouve(Some("bbox"), "Bbox".into(), crate::bbox::identite(ip).map_or_else(|| neuf().into(), |(m, v)| f!("{m}, logiciel {v}" => "{m}, software {v}"))); }
     if marque == Some("FRITZ!Box") {
         // Le port des applications ; les essais donnent déjà un port.
         let port = if ip.contains(':') { "" } else { ":49000" };

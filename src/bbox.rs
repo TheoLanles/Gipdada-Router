@@ -1,126 +1,324 @@
-//! Bbox de Bouygues Telecom (/api/v1). Les ports passent par l'UPnP : l'API de la box pour eux n'est pas documentée.
+//! Bbox de Bouygues Telecom (API locale v1). Formats relevés sur une Bbox Wi-Fi 7 (F@st5696b) et dans les pages de la box.
+//! La box n'accepte que HTTPS, avec un certificat au nom de mabbox.bytel.fr : on garde ce nom, mais on se connecte à l'adresse choisie.
 use crate::langue::{f, tr};
 use crate::modele::*;
-use crate::upnp::Upnp;
 use serde_json::Value;
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr};
 
-pub struct Bbox { http: ureq::Agent, ip: String, base: String, cookie: String, mdp: String, upnp: Upnp, ports: bool }
+const HOTE: &str = "https://mabbox.bytel.fr";
+const FORMULAIRE: &str = "application/x-www-form-urlencoded";
+
+pub struct Bbox { http: ureq::Agent, base: String, ip: String, mdp: String, session: String }
+
+/// Agent qui joint toujours `ip`, quel que soit le nom demandé. Le certificat reste vérifié.
+fn agent_vers(ip: &str) -> ureq::Agent {
+    let ip: Option<IpAddr> = ip.parse().ok();
+    ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(40))
+        .redirects(0)
+        .resolver(move |hote: &str| -> std::io::Result<Vec<SocketAddr>> {
+            let port = hote.rsplit(':').next().and_then(|p| p.parse::<u16>().ok()).unwrap_or(443);
+            ip.map(|i| vec![SocketAddr::new(i, port)]).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+        })
+        .build()
+}
+
+/// (modèle, logiciel), lus sans mot de passe.
+pub fn identite(ip: &str) -> Option<(String, String)> {
+    let v: Value = agent_vers(ip).get(&format!("{HOTE}/api/v1/device")).call().ok()?.into_json().ok()?;
+    let d = &v[0]["device"];
+    d["modelname"].is_string().then(|| (txt(&d["modelname"]), txt(&d["running"]["version"])))
+}
+
+/// Corps de formulaire. Il est aussi recopié dans un en-tête : rien d'autre que de l'ASCII.
+fn formulaire(params: &[(&str, &str)]) -> String {
+    let coder = |s: &str| s.bytes().map(|o| if o.is_ascii_alphanumeric() || b"-_.~".contains(&o) { (o as char).to_string() } else { format!("%{o:02X}") }).collect::<String>();
+    params.iter().map(|(k, v)| format!("{}={}", coder(k), coder(v))).collect::<Vec<_>>().join("&")
+}
+
+/// La box encode parfois deux fois les accents : « TÃ©lÃ© » → « Télé ».
+fn texte(v: &Value) -> String {
+    let s = txt(v);
+    if s.is_ascii() { return s; }
+    let octets: Option<Vec<u8>> = s.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect();
+    octets.and_then(|o| String::from_utf8(o).ok()).unwrap_or(s)
+}
+
+fn un(on: bool) -> &'static str { if on { "1" } else { "0" } }
+fn vrai(v: &Value) -> bool { nombre(v) == Some(1) }
+fn liste(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
+
+/// « 2025-12-15T13:57:48+0100 » → « 15/12/2025 13:57 »
+fn date(v: &Value) -> String {
+    let s = txt(v);
+    match (s.get(0..4), s.get(5..7), s.get(8..10), s.get(11..16)) { (Some(a), Some(m), Some(j), Some(h)) => format!("{j}/{m}/{a} {h}"), _ => String::new() }
+}
+
+/// « Wifi 5Legacy » → « Wi-Fi 5 ». « BH » est la liaison d'un répéteur.
+fn liaison(lien: &str, bande: &str) -> String {
+    let wifi = |b: &str| match b { "2.4" => "Wi-Fi 2,4".to_string(), "5" | "6" => format!("Wi-Fi {b}"), _ => "Wi-Fi".into() };
+    match lien {
+        "Ethernet" => "Câble".into(),
+        "Offline" => String::new(),
+        "Wifi MLO" => "Wi-Fi MLO".into(),
+        "Wifi BH" => wifi(bande),
+        l => l.strip_prefix("Wifi ").map_or_else(|| l.to_string(), |b| wifi(b.trim_end_matches("Legacy"))),
+    }
+}
 
 impl Bbox {
-    pub fn new(ip: &str) -> Self { Self { http: agent(), ip: ip.into(), base: String::new(), cookie: String::new(), mdp: String::new(), upnp: Upnp::new(ip), ports: false } }
+    pub fn new(ip: &str) -> Self { Self { http: agent_vers(ip), base: format!("{HOTE}/api/v1"), ip: ip.into(), mdp: String::new(), session: String::new() } }
 
-    fn demande(&self, base: &str, verbe: &str, chemin: &str, champs: &[(&str, &str)]) -> Result<(u16, ureq::Response), String> {
-        let r = self.http.request(verbe, &format!("{base}/{chemin}")).set("Cookie", &self.cookie);
-        match if champs.is_empty() { r.call() } else { r.send_form(champs) } {
-            Ok(r) | Err(ureq::Error::Status(_, r)) => Ok((r.status(), r)),
-            Err(ureq::Error::Transport(t)) => Err(f!("Bbox injoignable ({})" => "Bbox unreachable ({})", t.kind())),
+    /// Err((code HTTP, message)), code 0 si la box ne répond pas.
+    fn demande(&self, verbe: &str, chemin: &str, corps: &str) -> Result<ureq::Response, (u16, String)> {
+        let mut r = self.http.request(verbe, &format!("{}/{chemin}", self.base)).set("X-Requested-With", "XMLHttpRequest").set("Origin", HOTE);
+        if !self.session.is_empty() { r = r.set("Cookie", &format!("BBOX_ID={}", self.session)); }
+        // Les pages de la box recopient toujours le formulaire dans cet en-tête.
+        let r = if verbe == "GET" { r.call() } else if corps.is_empty() { r.send_string("") } else { r.set("Content-Type", FORMULAIRE).set("ForceData", corps).send_string(corps) };
+        match r {
+            Ok(r) => Ok(r),
+            Err(ureq::Error::Transport(t)) => Err((0, f!("Bbox injoignable ({})" => "Bbox unreachable ({})", t.kind()))),
+            Err(ureq::Error::Status(code, r)) => {
+                let v: Value = r.into_json().unwrap_or_default();
+                let raisons: Vec<String> = liste(&v["exception"]["errors"]).map(|e| [txt(&e["name"]), txt(&e["reason"])].join(" ").trim().to_string()).filter(|x| !x.is_empty()).collect();
+                let chemin = chemin.split('?').next().unwrap_or("");
+                Err((code, if raisons.is_empty() { f!("{chemin} : erreur HTTP {code}" => "{chemin}: HTTP error {code}") } else { f!("{chemin} : {}" => "{chemin}: {}", raisons.join(", ")) }))
+            }
         }
     }
 
-    /// En direct, sinon par le nom officiel de la box, mais seulement s'il mène bien à elle.
-    fn trouver_base(&self) -> Res<String> {
-        let direct = format!("http://{}/api/v1", self.ip);
-        let r = self.demande(&direct, "GET", "device", &[]);
-        if r.as_ref().is_ok_and(|(c, _)| matches!(c, 200 | 401 | 403)) { return Ok(direct); }
-        let ip: Option<IpAddr> = self.ip.parse().ok();
-        if ("mabbox.bytel.fr", 443).to_socket_addrs().is_ok_and(|mut l| l.any(|a| Some(a.ip()) == ip)) { return Ok("https://mabbox.bytel.fr/api/v1".into()); }
-        r.map(|_| ()).and(Err(tr("Cette box ne répond pas sur son interface de réglage", "This router does not answer on its settings interface").into()))
-    }
-
-    fn login(&mut self) -> Res<()> {
-        if self.base.is_empty() { self.base = self.trouver_base()?; }
-        self.cookie.clear();
-        let (c, r) = self.demande(&self.base, "POST", "login", &[("password", &self.mdp), ("remember", "1")])?;
-        if c == 401 { self.mdp.clear(); return Err(tr("Mot de passe refusé par la Bbox", "Password rejected by the Bbox").into()); }
-        if c == 429 || c == 403 { self.mdp.clear(); return Err(tr("Trop d'essais : la Bbox bloque les connexions quelques minutes", "Too many attempts: the Bbox blocks sign-ins for a few minutes").into()); }
-        self.cookie = r.all("set-cookie").iter().filter_map(|c| c.split(';').next()).collect::<Vec<_>>().join("; ");
-        if c >= 400 || self.cookie.is_empty() { return Err(f!("Connexion refusée par la Bbox (code {c})" => "Sign-in refused by the Bbox (code {c})")); }
-        Ok(())
-    }
-
-    fn appel(&mut self, verbe: &str, chemin: &str) -> Res<Value> {
+    fn ouvrir(&mut self) -> Res<()> {
         if self.mdp.is_empty() { return Err(tr("Non connecté", "Not connected").into()); }
-        for essai in 0..2 {
-            // Une écriture porte un jeton à usage court, demandé juste avant.
-            let mut c = chemin.to_string();
-            if verbe != "GET" {
-                let (_, r) = self.demande(&self.base, "GET", "device/token", &[])?;
-                let v: Value = r.into_json().unwrap_or_default();
-                c += &format!("{}btoken={}", if c.contains('?') { "&" } else { "?" }, txt(&v[0]["device"]["token"]));
+        self.session.clear();
+        match self.demande("POST", "login", &formulaire(&[("password", &self.mdp), ("remember", "1")])) {
+            Ok(r) => {
+                self.session = r.all("set-cookie").iter().find_map(|c| c.split(';').next()?.trim().strip_prefix("BBOX_ID=")).unwrap_or("").into();
+                if self.session.is_empty() { Err(tr("La Bbox n'a pas ouvert de session", "The Bbox did not open a session").into()) } else { Ok(()) }
             }
-            let (code, r) = self.demande(&self.base, verbe, &c, &[])?;
-            if code == 401 && essai == 0 { self.login()?; continue; }
-            if code >= 400 { return Err(f!("{chemin} : erreur HTTP {code}" => "{chemin}: HTTP error {code}")); }
-            return Ok(r.into_json::<Value>().unwrap_or_default()[0].take());
+            // Chaque nouvel essai prolonge le verrouillage : on ne réessaie pas tout seul.
+            Err((429, _)) => { self.mdp.clear(); Err(tr("Mot de passe refusé : la Bbox s'est verrouillée après plusieurs échecs, attends quelques minutes", "Password rejected: the Bbox locked itself after several failures, wait a few minutes").into()) }
+            Err((400 | 401 | 403, _)) => { self.mdp.clear(); Err(tr("Mot de passe refusé par la Bbox (attention, elle se verrouille après plusieurs échecs)", "Password rejected by the Bbox (careful, it locks itself after several failures)").into()) }
+            Err(e) => Err(e.1),
+        }
+    }
+
+    /// Réponse sans son tableau à un élément ; vide pour la plupart des commandes.
+    fn appel(&mut self, verbe: &str, chemin: &str, params: &[(&str, &str)]) -> Res<Value> {
+        for essai in 0..2 {
+            if self.session.is_empty() { self.ouvrir()?; }
+            let r = self.essayer(verbe, chemin, &formulaire(params));
+            match r {
+                Err((401, _)) if essai == 0 => self.session.clear(),
+                r => return r.map_err(|e| e.1),
+            }
         }
         Err(tr("Session refusée", "Session rejected").into())
     }
 
-    fn lire_box(&mut self, e: &mut Etat) -> Res<()> {
-        let d = self.appel("GET", "device")?["device"].take();
-        e.principal = true;
-        e.infos = vec![("Modèle".into(), format!("Bbox {}", txt(&d["modelname"]))), ("Logiciel".into(), txt(&d["running"]["version"])), ("Allumée depuis".into(), duree(nombre(&d["uptime"]).unwrap_or(0)))];
-        if let Ok(w) = self.appel("GET", "wan/ip") {
-            let w = &w["wan"]["ip"];
-            if !txt(&w["state"]).is_empty() { e.infos.push(("Internet".into(), if w["state"] == "Up" { "Connecté" } else { "Coupé" }.into())); }
-            e.infos.extend([("Adresse IPv4".into(), txt(&w["address"])), ("Adresse IPv6".into(), txt(&w["ip6address"][0]["ipaddress"]))].into_iter().filter(|x: &(String, String)| !x.1.is_empty()));
+    fn essayer(&self, verbe: &str, chemin: &str, corps: &str) -> Result<Value, (u16, String)> {
+        let lire = |r: ureq::Response| -> Result<Value, (u16, String)> {
+            let s = r.into_string().map_err(|e| (0, e.to_string()))?;
+            if s.trim().is_empty() { return Ok(Value::Null); }
+            let mut v: Value = serde_json::from_str(&s).map_err(|_| (0, f!("{chemin} : réponse illisible" => "{chemin}: unreadable answer")))?;
+            Ok(if v[0].is_null() { v } else { v[0].take() })
+        };
+        // Seules les créations demandent un jeton, valable quelques minutes.
+        let chemin_complet = if verbe == "POST" {
+            let j = lire(self.demande("GET", "device/token", "")?)?;
+            format!("{chemin}?{}", formulaire(&[("btoken", &txt(&j["device"]["token"]))]))
+        } else { chemin.to_string() };
+        lire(self.demande(verbe, &chemin_complet, corps)?)
+    }
+
+    fn lire(&mut self, chemin: &str) -> Res<Value> { self.appel("GET", chemin, &[]) }
+
+    fn lire_infos(&mut self, e: &mut Etat) -> Res<()> {
+        let d = self.lire("device")?["device"].take();
+        e.infos = vec![("Modèle".into(), txt(&d["modelname"])), ("Logiciel".into(), txt(&d["running"]["version"])), ("Allumée depuis".into(), nombre(&d["uptime"]).map(duree).unwrap_or_default())];
+        if let Ok(m) = self.lire("device/mem") {
+            let m = &m["device"]["mem"];
+            if let (Some(l), Some(t)) = (nombre(&m["free"]), nombre(&m["total"])) { e.infos.push(("Mémoire libre".into(), format!("{} / {} Mo", l / 1024, t / 1024))); }
         }
+        match self.lire("wan/ip") {
+            Ok(w) => {
+                let w = &w["wan"];
+                let etat = |v: &Value| if v == "Up" { "Connecté".to_string() } else { "Coupé".into() };
+                e.infos.push(("Internet".into(), etat(&w["ip"]["state"])));
+                if vrai(&d["using"]["ftth"]) { e.infos.push(("Fibre".into(), etat(&w["link"]["state"]))); }
+                e.infos.extend([("Adresse IPv4".into(), txt(&w["ip"]["address"])), ("Adresse IPv6".into(), txt(&w["ip"]["ip6address"][0]["ipaddress"]))]);
+            }
+            Err(x) => e.avertissements.push(x),
+        }
+        if let Ok(s) = self.lire("wan/ip/stats") {
+            let s = &s["wan"]["ip"]["stats"];
+            for (nom, sens) in [("Débit descendant max", "rx"), ("Débit montant max", "tx")] {
+                if let Some(n) = nombre(&s[sens]["maxBandwidth"]).filter(|n| *n > 0) { e.infos.push((nom.into(), format!("{} Mbit/s", n / 1000))); }
+            }
+        }
+        e.infos.retain(|i| !i.1.is_empty());
         Ok(())
     }
 
     fn lire_wifi(&mut self, e: &mut Etat) -> Res<()> {
-        let w = self.appel("GET", "wireless")?["wireless"].take();
+        e.principal = true;
+        let w = self.lire("wireless")?["wireless"].take();
         for (id, bande) in [("24", "2.4GHz"), ("5", "5GHz"), ("6", "6GHz")] {
             let (r, s) = (&w["radio"][id], &w["ssid"][id]);
             if r.is_null() { continue; }
-            e.radios.push(Radio { id: id.into(), bande: bande.into(), ssid: txt(&s["id"]), canal: nombre(&r["current_channel"]).unwrap_or(0) as u32, auto: nombre(&r["channel"]) == Some(0), largeur: format!("{} MHz", txt(&r["current_bandwidth"])),
-                active: nombre(&r["enable"]) == Some(1), cachee: nombre(&s["hidden"]) == Some(1), cle: Some(Secret(txt(&s["security"]["passphrase"]))).filter(|c| !c.0.is_empty()), ..Default::default() });
+            // Les canaux du 2,4 GHz ne sont donnés que par la page de la bande.
+            let canaux = self.canaux(id).unwrap_or_default();
+            e.radios.push(Radio { id: id.into(), bande: bande.into(), ssid: texte(&s["id"]), canal: nombre(&r["current_channel"]).unwrap_or(0) as u32, auto: nombre(&r["channel"]) == Some(0),
+                normes: txt(&r["standard"]).trim_start_matches("11").into(), largeur: format!("{} MHz", txt(&r["current_bandwidth"])), canaux: canaux.into_iter().map(|c| c.0).collect(), active: vrai(&r["enable"]) && vrai(&s["enable"]), cachee: vrai(&s["hidden"]),
+                cle: Some(texte(&s["security"]["passphrase"])).filter(|k| !k.is_empty()).map(Secret), ..Default::default() });
         }
-        e.wifi = Some(e.radios.iter().any(|r| r.active));
+        e.wifi = Some(["24", "5", "6"].iter().any(|b| vrai(&w["radio"][*b]["enable"])));
+        let invite = &w["ssid"]["guest"]["enable"];
+        e.invite = (!invite.is_null()).then(|| vrai(invite));
         Ok(())
     }
+
+    /// (canal, largeurs possibles en MHz) ; aucune largeur donnée en 2,4 GHz.
+    fn canaux(&mut self, bande: &str) -> Res<Vec<(u32, Vec<i64>)>> {
+        let w = self.lire(&format!("wireless/{bande}"))?;
+        Ok(liste(&w["wireless"]["capabilities"][bande]).filter_map(|c| Some((nombre(&c["channel"])? as u32, c["ht"].as_object().map(|h| h.keys().filter_map(|l| l.parse().ok()).collect()).unwrap_or_default()))).collect())
+    }
+
+    fn lire_regles(&mut self, e: &mut Etat) -> Res<()> {
+        let sans_nom = |v: &Value| Some(texte(v)).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("(sans nom)", "(no name)").into());
+        // Une plage s'écrit « 5000:5010 » sur la box.
+        let port = |v: &Value| txt(v).replace(':', "-");
+        let n = self.lire("nat/rules")?["nat"].take();
+        if nombre(&n["enable"]) == Some(0) && liste(&n["rules"]).next().is_some() { e.avertissements.push(tr("Les redirections de ports sont suspendues sur la page web de la Bbox", "Port forwards are suspended on the Bbox web page").into()); }
+        for r in liste(&n["rules"]) {
+            let proto = txt(&r["protocol"]).to_uppercase();
+            e.regles.push(Regle { id: txt(&r["id"]), description: sans_nom(&r["description"]), origine: "webui".into(), protocole: if proto == "ALL" { "TCP,UDP".into() } else { proto }, port_ext: port(&r["externalport"]),
+                dest: format!("{}:{}", txt(&r["internalip"]), port(&r["internalport"])), active: vrai(&r["enable"]) });
+        }
+        for r in liste(&self.lire("upnp/igd/rules").unwrap_or_default()["upnp"]["igd"]["rules"]) {
+            let (proto, ext) = (txt(&r["protocol"]).to_uppercase(), txt(&r["externalport"]));
+            e.regles.push(Regle { id: format!("upnp {proto} {ext}"), description: sans_nom(&r["description"]), origine: "upnp".into(), protocole: proto, port_ext: ext,
+                dest: format!("{}:{}", txt(&r["internalip"]), txt(&r["internalport"])), active: vrai(&r["enable"]) });
+        }
+        Ok(())
+    }
+
+    fn lire_parefeu(&mut self, e: &mut Etat) -> Res<()> {
+        let (p, u, d) = (self.lire("firewall/pingresponder")?, self.lire("upnp/igd")?, self.lire("nat/dmz")?);
+        let d = &d["nat"]["dmz"];
+        e.parefeu = Some(Parefeu { ping4: vrai(&p["firewall"]["pingresponder"]["enable"]), upnp: vrai(&u["upnp"]["igd"]["enable"]), dmz: vrai(&d["enable"]).then(|| txt(&d["ipaddress"])), ..Default::default() });
+        Ok(())
+    }
+
+    fn reservations(&mut self) -> Res<Vec<Value>> { Ok(self.lire("dhcp/clients")?["dhcp"]["clients"].as_array().cloned().unwrap_or_default()) }
+
+    fn lire_dhcp(&mut self, e: &mut Etat) -> Res<()> {
+        e.reservations = self.reservations()?.iter().filter(|r| vrai(&r["enable"])).map(|r| Reservation { mac: txt(&r["macaddress"]).to_uppercase(), ip: txt(&r["ipaddress"]) }).collect();
+        let d = self.lire("dhcp")?;
+        let d = &d["dhcp"];
+        if vrai(&d["enable"]) { e.plage_dhcp = format!("{} à {}", txt(&d["minaddress"]), txt(&d["maxaddress"])); }
+        Ok(())
+    }
+
+    fn appareils(&mut self) -> Res<Vec<Value>> { Ok(self.lire("hosts")?["hosts"]["list"].as_array().cloned().unwrap_or_default()) }
+
+    fn appareil(&mut self, mac: &str) -> Res<Option<Value>> { Ok(self.appareils()?.into_iter().find(|h| txt(&h["macaddress"]).eq_ignore_ascii_case(mac))) }
+
+    fn numero(&mut self, mac: &str) -> Res<String> { Ok(txt(&self.appareil(mac)?.ok_or(tr("Appareil inconnu de la Bbox", "Device unknown to the Bbox"))?["id"])) }
 
     fn lire_appareils(&mut self, e: &mut Etat) -> Res<()> {
-        for h in self.appel("GET", "hosts")?["hosts"]["list"].as_array().into_iter().flatten() {
-            let sans = txt(&h["link"]).starts_with("Wifi");
-            let ip6 = h["ip6address"].as_array().into_iter().flatten().map(|a| txt(&a["ipaddress"])).collect::<Vec<_>>().join("\n");
-            e.clients.push(Client { nom: txt(&h["hostname"]), ip: txt(&h["ipaddress"]), mac: txt(&h["macaddress"]).to_uppercase(), lien: if sans { txt(&h["link"]).replace("Wifi", "Wi-Fi") } else { "Câble".into() }, signal: nombre(&h["wireless"]["rssi0"]).filter(|s| sans && *s < 0),
-                actif: nombre(&h["active"]) == Some(1), bloque: false, details: if ip6.is_empty() { vec![] } else { vec![("Adresses IPv6".into(), ip6)] } });
-        }
+        // Un appareil retiré de la box laisse une ligne vide.
+        e.clients = self.appareils()?.iter().filter(|h| !txt(&h["macaddress"]).is_empty()).map(|h| {
+            let actif = vrai(&h["active"]);
+            let bail = nombre(&h["lease"]).filter(|s| *s > 0).map(duree).unwrap_or_default();
+            let vu = if actif { String::new() } else { nombre(&h["lastseen"]).filter(|s| *s > 0).map(|s| f!("il y a {}" => "{} ago", duree(s))).unwrap_or_default() };
+            let details = [("Type", texte(&h["informations"]["type"])), ("Fabricant", texte(&h["informations"]["manufacturer"])), ("Modèle", texte(&h["informations"]["model"])),
+                ("Adresses IPv6", liste(&h["ip6address"]).map(|a| txt(&a["ipaddress"])).collect::<Vec<_>>().join("\n")), ("Première connexion", date(&h["firstseen"])), ("Dernière connexion", vu), ("Bail DHCP", bail)];
+            Client {
+                nom: texte(&h["hostname"]), ip: txt(&h["ipaddress"]), mac: txt(&h["macaddress"]).to_uppercase(), lien: liaison(&txt(&h["link"]), &txt(&h["wireless"]["band"])),
+                signal: nombre(&h["wireless"]["rssi0"]).filter(|s| actif && *s < 0), actif, details: details.into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), ..Default::default()
+            }
+        }).collect();
         Ok(())
     }
 
-    fn lire_ports(&mut self, e: &mut Etat) -> Res<()> {
-        if !self.ports { self.upnp.connecter("").map_err(|_| tr("Ports : active l'UPnP sur la Bbox pour les gérer ici", "Ports: enable UPnP on the Bbox to manage them here"))?; self.ports = true; }
-        let mut u = Etat::default();
-        if let Err(x) = self.upnp.lire_etape(0, &mut u) { self.ports = false; return Err(x); }
-        e.regles = u.regles;
-        e.avertissements.extend(u.avertissements);
+    fn changer_canal(&mut self, bande: &str, canal: Option<u32>) -> Res<()> {
+        let Some(c) = canal else { self.appel("PUT", &format!("wireless/{bande}"), &[("channel", "0"), ("htbw", "0")])?; return Ok(()) };
+        let w = self.lire("wireless")?;
+        let r = &w["wireless"]["radio"][bande];
+        let actuelle = nombre(&r["htbw"]).filter(|l| *l > 0).or(nombre(&r["current_bandwidth"])).unwrap_or(20);
+        // Tous les canaux n'acceptent pas toutes les largeurs : la plus proche, sans dépasser l'actuelle.
+        let largeurs = self.canaux(bande)?.into_iter().find(|x| x.0 == c).ok_or(tr("Ce canal n'est pas proposé par la Bbox", "The Bbox does not offer this channel"))?.1;
+        let largeur = largeurs.iter().copied().filter(|l| *l <= actuelle).max().or(largeurs.iter().copied().min()).unwrap_or(actuelle);
+        self.appel("PUT", &format!("wireless/{bande}"), &[("channel", &c.to_string()), ("htbw", &largeur.to_string())])?;
         Ok(())
+    }
+
+    fn ajouter_regle(&mut self, n: &NouvelleRegle) -> Res<()> {
+        let (ext, int) = (ports(&n.ext).ok_or(tr("Port externe invalide", "Invalid external port"))?, ports(&n.int).ok_or(tr("Port interne invalide", "Invalid internal port"))?);
+        if ext.0 != ext.1 && ext != int { return Err(tr("Pour une plage, la Bbox demande les mêmes ports des deux côtés", "For a range, the Bbox requires the same ports on both sides").into()); }
+        if (ext.0..=ext.1).contains(&55441) || (ext.0..=ext.1).contains(&55442) { return Err(tr("La Bbox se réserve les ports 55441 et 55442", "The Bbox keeps ports 55441 and 55442 for itself").into()); }
+        let nom = n.nom.trim();
+        if nom.chars().count() > 48 || nom.contains(['?', ';', '\\', '&', '/', '>']) { return Err(tr("Nom refusé par la Bbox : 48 caractères au plus, sans ? ; \\ & / >", "Name not accepted by the Bbox: 48 characters at most, without ? ; \\ & / >").into()); }
+        let plage = |p: (u16, u16)| if p.0 == p.1 { p.0.to_string() } else { format!("{}:{}", p.0, p.1) };
+        self.appel("POST", "nat/rules", &[("enable", "1"), ("description", nom), ("ipremote", ""), ("external_port", &plage(ext)), ("internal_port", &plage(int)), ("ipaddress", n.ip.trim()), ("protocol", &n.proto.to_lowercase())])?;
+        Ok(())
+    }
+
+    fn reserver(&mut self, mac: &str, ip: &str) -> Res<()> {
+        let ancienne = self.reservations()?.into_iter().find(|r| txt(&r["macaddress"]).eq_ignore_ascii_case(mac));
+        // La box exige un nom de machine.
+        let nom = match &ancienne { Some(r) => txt(&r["hostname"]), None => self.appareil(mac)?.map(|h| nom_machine(&texte(&h["hostname"]))).unwrap_or_default() };
+        let nom = if nom.is_empty() { format!("appareil-{}", mac.replace(':', "").to_lowercase()) } else { nom };
+        let mac = mac.to_lowercase();
+        let params = [("enable", "1"), ("hostname", nom.as_str()), ("macaddress", mac.as_str()), ("ipaddress", ip)];
+        match ancienne { Some(r) => self.appel("PUT", &format!("dhcp/clients/{}", txt(&r["id"])), &params)?, None => self.appel("POST", "dhcp/clients", &params)? };
+        Ok(())
+    }
+
+    /// L'API ne sait pas fermer un port ouvert par UPnP : on passe par l'UPnP lui-même.
+    fn fermer_upnp(&self, id: &str) -> Res<String> {
+        let mut u = crate::upnp::Upnp::new(&self.ip);
+        u.connecter("")?;
+        u.agir(&Action::SupprimerRegle(id.into()))
     }
 }
 
 impl Routeur for Bbox {
-    fn connecter(&mut self, mdp: &str) -> Res<()> { self.mdp = mdp.into(); self.login() }
-    fn etapes(&self) -> usize { 4 }
+    fn connecter(&mut self, mdp: &str) -> Res<()> { self.mdp = mdp.into(); self.ouvrir() }
+
+    fn etapes(&self) -> usize { 6 }
 
     fn lire_etape(&mut self, n: usize, e: &mut Etat) -> Res<()> {
-        let r = match n { 0 => return self.lire_box(e), 1 => self.lire_wifi(e), 2 => self.lire_appareils(e), _ => self.lire_ports(e) };
+        let r = match n { 0 => return self.lire_infos(e), 1 => self.lire_wifi(e), 2 => self.lire_regles(e), 3 => self.lire_parefeu(e), 4 => self.lire_dhcp(e), _ => self.lire_appareils(e) };
         if let Err(x) = r { e.avertissements.push(x); }
         Ok(())
     }
 
     fn agir(&mut self, a: &Action) -> Res<String> {
         match a {
-            Action::Wifi(on) => { self.appel("PUT", &format!("wireless?radio.enable={}", *on as u8))?; }
-            Action::Radio(id, on) => { self.appel("PUT", &format!("wireless/{id}?radio.enable={}", *on as u8))?; }
-            Action::Redemarrer => { self.appel("POST", "device/reboot")?; }
-            Action::Reveiller(mac) => reveiller(mac)?,
-            Action::AjouterRegle(_) | Action::SupprimerRegle(_) => {
-                if !self.ports { self.upnp.connecter("")?; self.ports = true; }
-                return self.upnp.agir(a);
+            Action::Wifi(on) => { self.appel("PUT", "wireless", &[("radio.enable", un(*on))])?; }
+            Action::Invite(on) => { self.appel("PUT", "wireless/guestenable", &[("enable", un(*on))])?; }
+            Action::Radio(bande, on) => { self.appel("PUT", "wireless", &[(&format!("radio.{bande}.enable"), un(*on))])?; }
+            Action::Canal(bande, c) => self.changer_canal(bande, *c)?,
+            Action::RegleActive(id, on) => { self.appel("PUT", &format!("nat/rules/{id}"), &[("enable", un(*on))])?; }
+            Action::SupprimerRegle(id) => match id.strip_prefix("upnp ") { Some(i) => return self.fermer_upnp(i), None => { self.appel("DELETE", &format!("nat/rules/{id}"), &[])?; } },
+            Action::AjouterRegle(n) => self.ajouter_regle(n)?,
+            Action::Ping(on, _) => { self.appel("PUT", "firewall/pingresponder", &[("enable", un(*on))])?; }
+            Action::Upnp(on) => { self.appel("PUT", "upnp/igd", &[("enable", un(*on))])?; }
+            Action::Dmz(ip) => { self.appel("PUT", "nat/dmz", &[("enable", un(ip.is_some())), ("ipaddress", ip.as_deref().unwrap_or(""))])?; }
+            Action::Reserver(mac, ip) => self.reserver(mac, ip)?,
+            Action::Liberer(mac) => {
+                let r = self.reservations()?.into_iter().find(|r| txt(&r["macaddress"]).eq_ignore_ascii_case(mac)).ok_or(tr("Réservation introuvable sur la Bbox", "Reservation not found on the Bbox"))?;
+                self.appel("DELETE", &format!("dhcp/clients/{}", txt(&r["id"])), &[])?;
             }
+            Action::Plage(debut, fin) => {
+                let d = self.lire("dhcp")?;
+                self.appel("PUT", "dhcp", &[("enable", "1"), ("minaddress", debut), ("maxaddress", fin), ("leasetime", &txt(&d["dhcp"]["leasetime"]))])?;
+            }
+            Action::Reveiller(mac) => { let id = self.numero(mac)?; self.appel("POST", &format!("hosts/{id}"), &[("action", "wakeup")])?; }
+            Action::Oublier(mac) => { let id = self.numero(mac)?; self.appel("DELETE", &format!("hosts/{id}"), &[])?; }
+            Action::Redemarrer => { self.appel("POST", "device/reboot", &[])?; }
             _ => return Err(tr("Non disponible sur la Bbox", "Not available on the Bbox").into()),
         }
         Ok(tr("Commande acceptée par la Bbox", "Command accepted by the Bbox").into())
@@ -130,36 +328,125 @@ impl Routeur for Bbox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modele::essais::serveur;
     use serde_json::json;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// Fausse Bbox : elle vérifie le cookie, l'en-tête ForceData et le jeton, que le faux routeur commun ne voit pas.
+    fn fausse(mut f: impl FnMut(&str, &str, &str) -> Option<Value> + Send + 'static) -> u16 {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || for s in l.incoming() {
+            let mut s = s.unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut ligne = String::new();
+            r.read_line(&mut ligne).unwrap();
+            let (mut n, mut cookie, mut copie) = (0, false, String::new());
+            loop {
+                let mut h = String::new();
+                r.read_line(&mut h).unwrap();
+                let h = h.trim();
+                if h.is_empty() { break; }
+                let (k, v) = h.split_once(':').unwrap();
+                match k.to_lowercase().as_str() { "content-length" => n = v.trim().parse().unwrap(), "cookie" => cookie = v.trim() == "BBOX_ID=abc", "forcedata" => copie = v.trim().into(), _ => {} }
+            }
+            let mut b = vec![0; n];
+            r.read_exact(&mut b).unwrap();
+            let corps = String::from_utf8(b).unwrap();
+            let mut m = ligne.split(' ');
+            let (verbe, chemin) = (m.next().unwrap(), m.next().unwrap().trim_start_matches("/api/v1/").to_string());
+            let refus = |raison: &str| json!({"exception": {"errors": [{"name": "", "reason": raison}]}}).to_string();
+            let (code, entete, x) = if corps != copie { (400, "", refus("ForceData")) }
+                else if chemin == "login" { if corps == "password=s%26cret&remember=1" { (200, "Set-Cookie: BBOX_ID=abc; Max-Age=900; HttpOnly; Secure\r\n", String::new()) } else { (401, "", refus("password")) } }
+                else if !cookie { (401, "", refus("Operation requires authentication")) }
+                else if chemin == "device/token" { (200, "", json!([{"device": {"token": "j/1"}}]).to_string()) }
+                else if verbe == "POST" && !chemin.ends_with("?btoken=j%2F1") { (403, "", refus("btoken")) }
+                else { match f(verbe, chemin.split('?').next().unwrap(), &corps) { Some(Value::Null) => (200, "", String::new()), Some(v) => (200, "", json!([v]).to_string()), None => (404, "", refus("Operation not found")) } };
+            let _ = write!(s, "HTTP/1.1 {code} X\r\n{entete}Content-Length: {}\r\nConnection: close\r\n\r\n{x}", x.len());
+        });
+        port
+    }
+
+    fn vers(port: u16) -> Bbox { Bbox { base: format!("http://mabbox.bytel.fr:{port}/api/v1"), ..Bbox::new("127.0.0.1") } }
+
+    fn reponse(chemin: &str) -> Option<Value> {
+        let radio = |canal: u32, largeur: u32| json!({"enable": 1, "state": 1, "channel": 0, "current_channel": canal, "current_bandwidth": largeur, "htbw": 0, "standard": "11be"});
+        let ssid = json!({"id": "maison", "enable": 1, "hidden": 0, "security": {"protocol": "WPA2", "passphrase": "CLE"}});
+        Some(match chemin {
+            "device" => json!({"device": {"modelname": "F@st5696b", "running": {"version": "26.0.16"}, "uptime": 979131, "using": {"ftth": 1}}}),
+            "device/mem" => json!({"device": {"mem": {"total": 1882644, "free": 827280}}}),
+            "wan/ip" => json!({"wan": {"ip": {"address": "203.0.113.5", "state": "Up", "ip6address": [{"ipaddress": "2001:db8::1"}]}, "link": {"state": "Up"}}}),
+            "wan/ip/stats" => json!({"wan": {"ip": {"stats": {"rx": {"maxBandwidth": 8000000}, "tx": {"maxBandwidth": "1000000"}}}}}),
+            "wireless" => json!({"wireless": {"radio": {"24": radio(6, 20), "5": radio(36, 160), "6": radio(5, 320), "guest": {"enable": 0}}, "ssid": {"24": ssid.clone(), "5": ssid.clone(), "6": ssid, "guest": {"enable": 0}}}}),
+            "wireless/24" => json!({"wireless": {"capabilities": {"24": [{"channel": 1}, {"channel": 6}]}}}),
+            "wireless/5" => json!({"wireless": {"capabilities": {"5": [{"channel": 36, "ht": {"20": "36", "80": "x", "160": "x"}}, {"channel": 132, "ht": {"20": "132", "40": "x"}}]}}}),
+            "wireless/6" => json!({"wireless": {"capabilities": {"6": [{"channel": "5", "ht": {"320": "5"}}]}}}),
+            "nat/rules" => json!({"nat": {"enable": 1, "rules": [{"id": 3, "enable": 1, "description": "TÃ©lÃ©", "externalip": "", "externalport": "5000:5002", "internalport": "5000:5002", "internalip": "192.168.1.9", "protocol": "tcp,udp"}]}}),
+            "upnp/igd/rules" => json!({"upnp": {"igd": {"rules": [{"id": 1, "enable": 1, "description": "jeu", "externalport": 51413, "internalport": 51413, "internalip": "192.168.1.8", "protocol": "tcp"}]}}}),
+            "firewall/pingresponder" => json!({"firewall": {"pingresponder": {"enable": 1}}}),
+            "upnp/igd" => json!({"upnp": {"igd": {"enable": 1}}}),
+            "nat/dmz" => json!({"nat": {"dmz": {"enable": 0, "ipaddress": ""}}}),
+            "dhcp" => json!({"dhcp": {"enable": 1, "minaddress": "192.168.1.10", "maxaddress": "192.168.1.200", "leasetime": 86400}}),
+            "dhcp/clients" => json!({"dhcp": {"clients": [{"id": 2, "enable": 1, "hostname": "nas", "macaddress": "02:00:00:00:00:01", "ipaddress": "192.168.1.9"}]}}),
+            "hosts" => json!({"hosts": {"list": [
+                {"id": 7, "active": 1, "hostname": "nas", "ipaddress": "192.168.1.9", "macaddress": "02:00:00:00:00:01", "link": "Ethernet", "wireless": {"band": "", "rssi0": 0}, "informations": {"type": "Serveur NAS"}, "firstseen": "2025-12-15T13:57:48+0100", "lastseen": 0, "lease": 0},
+                {"id": 8, "active": 1, "hostname": "Télé salon", "ipaddress": "192.168.1.8", "macaddress": "02:00:00:00:00:02", "link": "Wifi 5Legacy", "wireless": {"band": "5", "rssi0": "-61"}, "lease": 3700},
+                {"id": 9, "active": 0, "hostname": "", "ipaddress": "", "macaddress": "", "link": "Offline"}]}}),
+            _ => return None,
+        })
+    }
 
     #[test]
-    fn lecture_et_wifi() {
-        let mut radio = json!({"24": {"enable": 1, "channel": 0, "current_channel": 6, "current_bandwidth": 20}, "5": {"enable": 1, "channel": 36, "current_channel": 36, "current_bandwidth": 80}});
-        let mut jeton = false;
-        let port = serveur(move |verbe, chemin, corps| {
-            let v = match (verbe, chemin.trim_start_matches("/api/v1/")) {
-                ("GET", "device") => json!({"device": {"modelname": "F@st5688b", "running": {"version": "24.0.12"}, "uptime": 234500}}),
-                ("POST", "login") => return if corps == "password=bon&remember=1" { (200, String::new()) } else { (401, "{}".into()) },
-                ("GET", "device/token") => { jeton = true; json!({"device": {"token": "abc"}}) }
-                ("GET", "wireless") => json!({"wireless": {"radio": radio, "ssid": {"24": {"id": "Bbox-1", "security": {"passphrase": "cle"}}}}}),
-                ("PUT", "wireless/5?radio.enable=0&btoken=abc") if jeton => { radio["5"]["enable"] = json!(0); json!({}) }
-                ("GET", "hosts") => json!({"hosts": {"list": [{"hostname": "tel", "macaddress": "aa:bb:cc:dd:ee:01", "ipaddress": "192.168.1.186", "link": "Wifi 5", "active": 1, "wireless": {"rssi0": "-74"}}]}}),
-                ("GET", "wan/ip") => json!({"wan": {"ip": {"state": "Up", "address": "90.1.2.3"}}}),
-                _ => return (404, "{}".into()),
-            };
-            (200, json!([v]).to_string())
-        });
-        let mut b = Bbox::new(&format!("127.0.0.1:{port}"));
-        assert!(b.connecter("faux").unwrap_err().starts_with("Mot de passe refusé"));
-        // Le faux serveur ne sait pas envoyer de cookie.
-        assert!(b.connecter("bon").is_err());
-        b.cookie = "BBOX_ID=x".into();
-        let lire = |b: &mut Bbox| { let mut e = Etat::default(); for n in 0..3 { b.lire_etape(n, &mut e).unwrap(); } e };
-        let e = lire(&mut b);
+    fn connexion_et_lecture() {
+        let mut b = vers(fausse(|v, c, _| (v == "GET").then(|| reponse(c)).flatten()));
+        assert!(b.connecter("faux").unwrap_err().contains("refusé"));
+        b.connecter("s&cret").unwrap();
+        // Une session expirée est rouverte toute seule.
+        b.session = "vieille".into();
+        let e = Routeur::lire(&mut b).unwrap();
         assert!(e.avertissements.is_empty(), "{:?}", e.avertissements);
-        assert_eq!((e.radios.len(), e.radios[0].ssid.as_str(), e.radios[0].auto, e.radios[1].auto, e.clients[0].lien.as_str(), e.clients[0].signal), (2, "Bbox-1", true, false, "Wi-Fi 5", Some(-74)));
-        b.agir(&Action::Radio("5".into(), false)).unwrap();
-        assert!(!lire(&mut b).radios[1].active);
+        let info = |k: &str| e.infos.iter().find(|i| i.0 == k).map_or("", |i| i.1.as_str());
+        assert_eq!((info("Modèle"), info("Internet"), info("Fibre"), info("Adresse IPv6")), ("F@st5696b", "Connecté", "Connecté", "2001:db8::1"));
+        assert_eq!((info("Mémoire libre"), info("Débit descendant max"), info("Débit montant max")), ("807 / 1838 Mo", "8000 Mbit/s", "1000 Mbit/s"));
+        assert_eq!((e.wifi, e.invite, e.radios.len(), e.radios[0].canaux.clone(), e.radios[2].canaux.clone()), (Some(true), Some(false), 3, vec![1, 6], vec![5]));
+        assert_eq!((e.radios[1].canal, e.radios[1].auto, e.radios[1].largeur.as_str()), (36, true, "160 MHz"));
+        assert_eq!(generation(&normes(&e.radios[1].normes), "5GHz"), "Wi-Fi 7");
+        assert!(e.radios[0].cle == Some(Secret("CLE".into())) && !format!("{e:?}").contains("CLE"));
+        assert_eq!((e.regles[0].description.as_str(), e.regles[0].port_ext.as_str(), e.regles[0].dest.as_str(), e.regles[0].protocole.as_str()), ("Télé", "5000-5002", "192.168.1.9:5000-5002", "TCP,UDP"));
+        assert_eq!((e.regles[1].id.as_str(), e.regles[1].origine.as_str()), ("upnp TCP 51413", "upnp"));
+        assert!(e.parefeu.as_ref().is_some_and(|p| p.ping4 && p.upnp && p.dmz.is_none()));
+        assert_eq!((e.plage_dhcp.as_str(), e.reservations[0].ip.as_str()), ("192.168.1.10 à 192.168.1.200", "192.168.1.9"));
+        assert_eq!(e.clients.iter().map(|c| (c.nom.as_str(), c.lien.as_str(), c.signal)).collect::<Vec<_>>(), [("nas", "Câble", None), ("Télé salon", "Wi-Fi 5", Some(-61))]);
+    }
+
+    #[test]
+    fn commandes() {
+        let vues: Arc<Mutex<Vec<String>>> = Arc::default();
+        let journal = vues.clone();
+        let mut b = vers(fausse(move |v, c, corps| if v == "GET" { reponse(c) } else { journal.lock().unwrap().push(format!("{v} {c} {corps}").trim().into()); Some(Value::Null) }));
+        b.connecter("s&cret").unwrap();
+        let regle = |ext: &str, int: &str| Action::AjouterRegle(NouvelleRegle { nom: "jeu".into(), proto: "TCP,UDP".into(), ext: ext.into(), int: int.into(), ip: "192.168.1.9".into() });
+        for a in [Action::Wifi(false), Action::Radio("5".into(), false), Action::Invite(true), Action::Canal("5".into(), Some(132)), Action::Canal("24".into(), Some(1)), Action::Canal("6".into(), None), regle("5000-5002", "5000-5002"), regle("8080", "80"),
+            Action::RegleActive("3".into(), false), Action::SupprimerRegle("3".into()), Action::Ping(false, false), Action::Upnp(false), Action::Dmz(Some("192.168.1.9".into())), Action::Dmz(None),
+            Action::Reserver("02:00:00:00:00:01".into(), "192.168.1.30".into()), Action::Reserver("02:00:00:00:00:02".into(), "192.168.1.31".into()), Action::Liberer("02:00:00:00:00:01".into()), Action::Plage("192.168.1.20".into(), "192.168.1.90".into()), Action::Oublier("02:00:00:00:00:02".into()),
+            Action::Reveiller("02:00:00:00:00:01".into()), Action::Redemarrer] { b.agir(&a).unwrap(); }
+        assert_eq!(*vues.lock().unwrap(), [
+            "PUT wireless radio.enable=0", "PUT wireless radio.5.enable=0", "PUT wireless/guestenable enable=1", "PUT wireless/5 channel=132&htbw=40", "PUT wireless/24 channel=1&htbw=20", "PUT wireless/6 channel=0&htbw=0",
+            "POST nat/rules enable=1&description=jeu&ipremote=&external_port=5000%3A5002&internal_port=5000%3A5002&ipaddress=192.168.1.9&protocol=tcp%2Cudp",
+            "POST nat/rules enable=1&description=jeu&ipremote=&external_port=8080&internal_port=80&ipaddress=192.168.1.9&protocol=tcp%2Cudp",
+            "PUT nat/rules/3 enable=0", "DELETE nat/rules/3", "PUT firewall/pingresponder enable=0", "PUT upnp/igd enable=0", "PUT nat/dmz enable=1&ipaddress=192.168.1.9", "PUT nat/dmz enable=0&ipaddress=",
+            "PUT dhcp/clients/2 enable=1&hostname=nas&macaddress=02%3A00%3A00%3A00%3A00%3A01&ipaddress=192.168.1.30",
+            "POST dhcp/clients enable=1&hostname=Tele-salon&macaddress=02%3A00%3A00%3A00%3A00%3A02&ipaddress=192.168.1.31",
+            "DELETE dhcp/clients/2", "PUT dhcp enable=1&minaddress=192.168.1.20&maxaddress=192.168.1.90&leasetime=86400", "DELETE hosts/8", "POST hosts/7 action=wakeup", "POST device/reboot"]);
+        // Refusées avant d'atteindre la box.
+        for a in [regle("5000-5002", "6000-6002"), regle("55441", "80"), Action::Bloquer("02:00:00:00:00:01".into(), true)] { assert!(b.agir(&a).is_err()); }
+        assert_eq!(vues.lock().unwrap().len(), 21);
+    }
+
+    #[test]
+    fn textes_et_liaisons() {
+        assert_eq!(["TÃ©lÃ©", "Télé", "nas", "日本"].map(|s| texte(&json!(s))), ["Télé", "Télé", "nas", "日本"]);
+        assert_eq!([("Wifi 2.4", "2.4"), ("Wifi 6", "6"), ("Wifi MLO", "2.4"), ("Wifi BH", "6"), ("Wifi BH", ""), ("Offline", ""), ("PLC", "")].map(|(l, b)| liaison(l, b)), ["Wi-Fi 2,4", "Wi-Fi 6", "Wi-Fi MLO", "Wi-Fi 6", "Wi-Fi", "", "PLC"]);
+        assert_eq!(date(&json!("2025-12-15T13:57:48Z")), "15/12/2025 13:57");
     }
 }

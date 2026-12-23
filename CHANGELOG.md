@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Bbox : formats relevés sur une vraie box (Wi-Fi 7). Nouveau : Wi-Fi invité, canal, ports avec coupure sans suppression, ping, DMZ, UPnP, adresses réservées et plage distribuée, oubli d'un appareil hors ligne, débit max et état de la fibre. Marche aussi quand le PC n'utilise pas le DNS de la box.
+
 ## 0.6.5
 
 - Animations : la barre de couleur glisse d'un onglet à l'autre, dans le menu de gauche et en haut d'un routeur, et les pages apparaissent en douceur.
