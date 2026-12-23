@@ -18,7 +18,7 @@ Gipdada-Router was designed to address this:
 
 The time the Livebox needs to apply a setting is unchanged; only the wait in front of the screen disappears.
 
-The project now supports other routers. A Livebox is not required: a Freebox or an OpenWrt router alone is enough.
+The project now supports other routers. A Livebox is not required: a Freebox, a Bbox or an OpenWrt router alone is enough. The full list is in [Supported routers](#supported-routers).
 
 The application is written in [Rust](https://www.rust-lang.org): a lightweight native program, with no embedded browser.
 
@@ -102,6 +102,7 @@ The screenshots below show a fictitious network.
 - On real devices, reading and renaming are the main functions verified so far. Support for Freebox, SFR Box, Bbox, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi and OpenWrt as main router is based on their documentation and has only been tested with simulated routers (for the Bbox, using answers taken from a real one). Feedback from real models is welcome in the [Issues](../../issues).
 - "Others": TP-Link, Netgear and any router with UPnP enabled.
 - A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
+- Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address.
 - Ubiquiti: UniFi consoles and controller, with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
 - Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
 - The application asks for confirmation before any action that causes an interruption.
@@ -140,7 +141,19 @@ cargo build --release
 ./installateurs/construire.ps1
 ```
 
-`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. To add the ARM64 version: `cargo build --release --target aarch64-pc-windows-msvc`, then `construire.ps1 -ExeArm` followed by the path of the resulting executable. The code and its comments are in French.
+`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. To add the ARM64 version: `cargo build --release --target aarch64-pc-windows-msvc`, then `construire.ps1 -ExeArm` followed by the path of the resulting executable. A build made by hand does not look for updates; setting `GITHUB_REPOSITORY=owner/project` when compiling turns this on. The code and its comments are in French.
+
+Testing without touching the real data: variables `RESEAU_DOSSIER` (another folder) and `RESEAU_COFFRE` (another password vault).
+
+From a console, read-only, with the password in `RESEAU_MDP`: `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|asus|bbox|fritz|mikrotik|unifi|upnp> <IP>`, and `gipdada-router --analyser <IP> [complet]`.
+
+Publishing a version: change `version` in `Cargo.toml`, run `cargo build`, write its section in `CHANGELOG.md`, then push the tag `v` followed by the same number. GitHub compiles, builds the installers and publishes.
+
+## Contributing
+
+Feedback and fixes are welcome in the [Issues](../../issues) and [Pull requests](../../pulls), especially for routers that have not been tested on a real device yet. A capture of the router's answers, without passwords, Wi-Fi keys or personal addresses, helps a lot.
+
+- **[TheoLanles](https://github.com/TheoLanles)**: Bbox support, based on a Wi-Fi 7 Bbox.
 
 ## Credits
 
@@ -149,7 +162,7 @@ cargo build --release
 - **[egui](https://github.com/emilk/egui)**: the interface, and the other Rust libraries listed in [Cargo.toml](Cargo.toml).
 - **[Inno Setup](https://jrsoftware.org/isinfo.php)** and **[WiX](https://wixtoolset.org)**: the installers.
 
-Livebox and Orange, Freebox and Free, SFR, Xiaomi, OpenWrt and the other names and logos belong to their owners. They are only used to recognise the routers. This project is not affiliated with any of these brands.
+Livebox and Orange, Freebox and Free, Bbox and Bouygues Telecom, SFR, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi, Xiaomi, OpenWrt and the other names and logos belong to their owners. They are only used to recognise the routers. This project is not affiliated with any of these brands.
 
 ## Licence
 

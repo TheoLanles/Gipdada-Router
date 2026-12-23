@@ -1,12 +1,17 @@
 # Changelog
 
+## 0.6.6
+
+- Bbox, contribution de [TheoLanles](https://github.com/TheoLanles) ([#1](https://github.com/stevSTANY/Gipdada-Router/pull/1)) : prise en charge refaite à partir de réponses relevées sur une vraie Bbox Wi-Fi 7. La connexion passe en HTTPS et marche aussi quand le PC n'utilise pas le DNS de la box.
+- Bbox, nouvelles fonctions : Wi-Fi invité, canal, désactiver une règle de port sans la supprimer, ping, DMZ, UPnP, adresses réservées et plage distribuée, oubli d'un appareil hors ligne, normes Wi-Fi, débit max, état de la fibre et fiche des appareils. Les réglages n'ont pas encore été essayés sur une vraie box.
+- Page Découverte : la liste des routeurs réglables est à jour.
+
 ## 0.6.5
 
 - Animations : la barre de couleur glisse d'un onglet à l'autre, dans le menu de gauche et en haut d'un routeur, et les pages apparaissent en douceur.
 - Livebox, Wi-Fi : changer le nom et le mot de passe, cacher le nom, horaires de coupure, durée du Wi-Fi invité.
 - Livebox, nouvel onglet Système : sauvegarde des réglages chez Orange, DynDNS, derniers redémarrages avec leur raison. Aussi : plage d'adresses distribuées, signal de la fibre, oubli d'un appareil hors ligne.
-- Nouveaux routeurs : ASUS, FRITZ!Box et MikroTik (essayés sur des routeurs simulés seulement), et Bbox.
-- Bbox (contribution de TheoLanles) : formats relevés sur une vraie Bbox Wi-Fi 7. Appareils, Wi-Fi, Wi-Fi invité, canal, ports avec coupure sans suppression, ping, DMZ, UPnP, adresses réservées et plage distribuée, oubli d'un appareil hors ligne, débit max et état de la fibre. Marche aussi quand le PC n'utilise pas le DNS de la box. Les réglages n'ont pas encore été essayés sur une vraie box.
+- Nouveaux routeurs : ASUS, Bbox, FRITZ!Box et MikroTik (essayés sur des routeurs simulés seulement).
 - Freebox et OpenWrt : nom et mot de passe du Wi-Fi, nom caché, plage d'adresses. Xiaomi : allumer ou éteindre une bande, canal, nom et mot de passe.
 - Windows ARM64 : version native, dans le même installateur .exe que la version x64.
 - Résumé d'un routeur : normes Wi-Fi acceptées (Wi-Fi 4 à 7), et ports Ethernet avec leur vitesse, leur débit max et ce qu'ils reçoivent et envoient en direct. Livebox : aussi les serveurs DNS, le préfixe IPv6 et l'état de la télévision.

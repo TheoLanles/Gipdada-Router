@@ -18,7 +18,7 @@ Gipdada-Router a été conçu pour répondre à ce problème :
 
 Le temps nécessaire à la Livebox pour appliquer un réglage reste le même ; seule l'attente devant l'écran disparaît.
 
-Le projet prend désormais en charge d'autres routeurs. La présence d'une Livebox n'est pas requise : une Freebox ou un routeur OpenWrt seul suffit.
+Le projet prend désormais en charge d'autres routeurs. La présence d'une Livebox n'est pas requise : une Freebox, une Bbox ou un routeur OpenWrt seul suffit. La liste complète figure dans [Routeurs compatibles](#routeurs-compatibles).
 
 L'application est écrite en [Rust](https://www.rust-lang.org/fr) : un programme natif et léger, sans navigateur intégré.
 
@@ -102,6 +102,7 @@ Les captures ci-dessous présentent un réseau fictif.
 - Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La prise en charge de la Freebox, des box SFR et Bbox, des routeurs ASUS, FRITZ!Box, MikroTik et Ubiquiti UniFi et d'OpenWrt en routeur principal repose sur leur documentation et n'a été testée qu'avec des routeurs simulés (pour la Bbox, à partir de réponses relevées sur une vraie box). Les retours sur des modèles réels sont bienvenus dans les [Issues](../../issues).
 - « Autres » : TP-Link, Netgear et toute box dont l'UPnP est activé.
 - Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu, sauf la Bbox et les consoles UniFi.
+- Bbox : la connexion se fait en HTTPS, avec vérification du certificat ; un ancien modèle qui ne répondrait qu'en HTTP n'est pas géré. Le blocage d'Internet n'est pas proposé, car la box l'applique par un planning commun à plusieurs appareils. Un nouveau nom est conservé sur le PC, car l'enregistrer sur la box fixerait aussi l'adresse IP de l'appareil.
 - Ubiquiti : consoles et contrôleur UniFi, avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
 - Téléphone : l'application affiche seulement le journal des appels et l'état de la ligne. Elle ne contient aucune commande pour appeler, faire sonner ou effacer un appel.
 - L'application demande une confirmation avant toute action entraînant une coupure.
@@ -150,6 +151,12 @@ En console, lecture seule, mot de passe dans `RESEAU_MDP` : `gipdada-router --li
 
 Publication d'une version : modifier `version` dans `Cargo.toml`, lancer `cargo build`, écrire son passage dans `CHANGELOG.md`, puis pousser l'étiquette `v` suivie du même numéro. GitHub compile, construit les installateurs et publie.
 
+## Contributions
+
+Les retours et les corrections sont bienvenus dans les [Issues](../../issues) et les [Pull requests](../../pulls), en particulier pour les routeurs qui n'ont pas encore été testés sur un appareil réel. Un relevé des réponses du routeur, sans mot de passe, clé Wi-Fi ni adresse personnelle, aide beaucoup.
+
+- **[TheoLanles](https://github.com/TheoLanles)** : prise en charge de la Bbox, d'après une Bbox Wi-Fi 7.
+
 ## Crédits
 
 - **[Nmap](https://nmap.org)** : analyse des appareils. © Nmap Software LLC, sous [Nmap Public Source License](https://nmap.org/npsl/). Nmap est une marque de Nmap Software LLC. Ce projet lance le programme installé sur le PC ; il n'est ni lié à Nmap, ni approuvé par ses auteurs.
@@ -157,7 +164,7 @@ Publication d'une version : modifier `version` dans `Cargo.toml`, lancer `cargo 
 - **[egui](https://github.com/emilk/egui)** : l'interface, et les autres bibliothèques Rust listées dans [Cargo.toml](Cargo.toml).
 - **[Inno Setup](https://jrsoftware.org/isinfo.php)** et **[WiX](https://wixtoolset.org)** : les installateurs.
 
-Livebox et Orange, Freebox et Free, SFR, Xiaomi, OpenWrt et les autres noms et logos appartiennent à leurs propriétaires. Ils servent seulement à reconnaître les routeurs. Ce projet n'est lié à aucune de ces marques.
+Livebox et Orange, Freebox et Free, Bbox et Bouygues Telecom, SFR, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi, Xiaomi, OpenWrt et les autres noms et logos appartiennent à leurs propriétaires. Ils servent seulement à reconnaître les routeurs. Ce projet n'est lié à aucune de ces marques.
 
 ## Licence
 
