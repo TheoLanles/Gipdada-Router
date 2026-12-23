@@ -443,8 +443,8 @@ mod tests {
             let depart = image(None).vu;
             image(Some(vers));
             let t = image(None);
-            assert_eq!(t.de, depart, "de {de} vers {vers}");
-            assert!(!animations() || t.debut.is_finite());
+            // Animations coupées dans Windows : la barre est tout de suite à sa nouvelle place.
+            if animations() { assert_eq!(t.de, depart, "de {de} vers {vers}"); assert!(t.debut.is_finite()); } else { assert!(t.vu != depart && t.de == t.vu); }
         }
     }
 
