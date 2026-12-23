@@ -580,6 +580,8 @@ struct App {
     /// Dernier journal téléchargé, ou l'erreur.
     telecharge: Option<Res<PathBuf>>,
     fenetre: isize,
+    /// Fond à poser dès que la fenêtre est visible.
+    fond_attendu: bool,
     /// Fond de Windows réellement affiché.
     mica: bool,
     /// Thème clair posé, None avant la première image.
@@ -639,7 +641,7 @@ impl App {
         let fenetre = fenetre(cc);
         let fiches = lire_config().into_iter().map(|c| Fiche::new(c, reglages.intervalle(), ctx)).collect();
         let analyses = nmap::Analyses::new(reglages.garder_analyses);
-        let mut a = Self { fiches, page: Page::Accueil, avant: vec![], apres: vec![], recherche: Default::default(), ajout: String::new(), ajout_rx: None, ajout_erreur: None, retrait: None, tenu: None, mica: false, theme: None, fenetre, barre: Default::default(), problemes: false, telecharge: None, page_rx: None, sans_page: None,
+        let mut a = Self { fiches, page: Page::Accueil, avant: vec![], apres: vec![], recherche: Default::default(), ajout: String::new(), ajout_rx: None, ajout_erreur: None, retrait: None, tenu: None, mica: false, theme: None, fond_attendu: false, fenetre, barre: Default::default(), problemes: false, telecharge: None, page_rx: None, sans_page: None,
             #[cfg(debug_assertions)]
             gestes: 0,
             filtre: String::new(), tri_appels: Default::default(), demande: None, detail: None, renommer: None, avance: Default::default(), noms: lire_noms(), maj: maj::Maj::new(), qr: None, en_carte: false, qr_image: None, hors_ligne: reglages.hors_ligne, reglages, dmz: String::new(), reserve: Default::default(),
@@ -2050,10 +2052,14 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         let en_clair = match self.reglages.apparence { Apparence::Clair => true, Apparence::Sombre => false, Apparence::Systeme => ctx.input(|i| i.raw.system_theme) == Some(egui::Theme::Light) };
+        // Demandé sur une fenêtre encore cachée, Mica reste parfois une couleur unie : la première image se fait sans, et il est posé à la suivante.
+        if std::mem::take(&mut self.fond_attendu) { self.mica = poser_fond(self.fenetre, self.reglages.fond); }
         if self.theme != Some(en_clair) {
+            self.fond_attendu = self.theme.is_none();
             self.theme = Some(en_clair);
             appliquer(ctx, en_clair);
-            self.mica = poser_fond(self.fenetre, self.reglages.fond);
+            self.mica = poser_fond(self.fenetre, if self.fond_attendu { Fond::Simple } else { self.reglages.fond });
+            ctx.request_repaint();
         }
         for f in &mut self.fiches { f.recevoir(); }
         let c = ctx.clone();

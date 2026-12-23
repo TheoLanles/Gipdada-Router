@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Corrigé : au lancement, le fond Mica ou Mica Alt restait parfois une couleur unie.
+
 ## 0.7.0
 
 - Livebox : mise à jour de la box (version, date de la dernière mise à jour, recherche et installation), sécurité, puissance et largeur du Wi-Fi, association WPS, nom et mot de passe du Wi-Fi invité, ouvertures IPv6, sauvegarde automatique et restauration, voyants et écran des Livebox 6 et 7.
