@@ -288,10 +288,10 @@ fn coffre(cle: &str) -> Option<keyring::Entry> { keyring::Entry::new(&std::env::
 
 /// Page web d'un appareil : la première adresse qui répond, parmi les ports habituels.
 fn page_web(ip: std::net::Ipv4Addr) -> Option<String> {
-    let essais: Vec<_> = [80, 443, 8080, 8443, 8123, 8006, 8081, 8090, 5000, 9090].into_iter()
+    let essais: Vec<_> = [80, 443, 11443, 8080, 8443, 8123, 8006, 8081, 8090, 5000, 9090].into_iter()
         .map(|p| (p, thread::spawn(move || std::net::TcpStream::connect_timeout(&(ip, p).into(), Duration::from_millis(2500)).is_ok()))).collect();
     let ouverts: Vec<u16> = essais.into_iter().filter_map(|(p, t)| t.join().unwrap_or(false).then_some(p)).collect();
-    ouverts.first().map(|p| match p { 80 => format!("http://{ip}/"), 443 => format!("https://{ip}/"), 8443 | 8006 => format!("https://{ip}:{p}/"), _ => format!("http://{ip}:{p}/") })
+    ouverts.first().map(|p| match p { 80 => format!("http://{ip}/"), 443 => format!("https://{ip}/"), 11443 | 8443 | 8006 => format!("https://{ip}:{p}/"), _ => format!("http://{ip}:{p}/") })
 }
 
 fn il_y_a(s: u64) -> String {

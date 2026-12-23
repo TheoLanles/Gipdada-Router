@@ -103,7 +103,7 @@ Les captures ci-dessous présentent un réseau fictif.
 - « Autres » : TP-Link, Netgear et toute box dont l'UPnP est activé.
 - Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu, sauf la Bbox et les consoles UniFi.
 - Bbox : la connexion se fait en HTTPS, avec vérification du certificat ; un ancien modèle qui ne répondrait qu'en HTTP n'est pas géré. Le blocage d'Internet n'est pas proposé, car la box l'applique par un planning commun à plusieurs appareils. Un nouveau nom est conservé sur le PC, car l'enregistrer sur la box fixerait aussi l'adresse IP de l'appareil.
-- Ubiquiti : consoles et contrôleur UniFi, avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
+- Ubiquiti : consoles UniFi, UniFi OS Server (port 11443) et contrôleur seul (port 8443), avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
 - Téléphone : l'application affiche seulement le journal des appels et l'état de la ligne. Elle ne contient aucune commande pour appeler, faire sonner ou effacer un appel.
 - L'application demande une confirmation avant toute action entraînant une coupure.
 

@@ -103,7 +103,7 @@ The screenshots below show a fictitious network.
 - "Others": TP-Link, Netgear and any router with UPnP enabled.
 - A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
 - Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address.
-- Ubiquiti: UniFi consoles and controller, with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
+- Ubiquiti: UniFi consoles, UniFi OS Server (port 11443) and standalone controller (port 8443), with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
 - Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
 - The application asks for confirmation before any action that causes an interruption.
 

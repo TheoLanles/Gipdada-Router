@@ -1,4 +1,4 @@
-//! Ubiquiti UniFi, par l'API de sa page web : consoles sous UniFi OS (Dream Machine, Dream Router, Cloud Gateway, Express, Cloud Key) et contrôleur installé sur un PC (port 8443).
+//! Ubiquiti UniFi, par l'API de sa page web : consoles sous UniFi OS (Dream Machine, Dream Router, Cloud Gateway, Express, Cloud Key), UniFi OS Server installé sur un PC (port 11443) et ancien contrôleur seul (port 8443).
 use crate::langue::{f, tr};
 use crate::modele::*;
 use serde_json::{json, Value};
@@ -27,14 +27,25 @@ fn agent_https(attente: u64) -> ureq::Agent {
 
 fn maison(ip: &str) -> bool { ip.parse::<std::net::Ipv4Addr>().is_ok_and(|i| i.is_private() || i.is_loopback()) }
 
+/// Adresses où UniFi peut répondre, et si c'est sous UniFi OS.
+fn adresses(ip: &str) -> [(String, bool); 3] { [(format!("https://{ip}"), true), (format!("https://{ip}:11443"), true), (format!("https://{ip}:8443"), false)] }
+
+/// La première adresse qui est bien celle d'un UniFi : (adresse, UniFi OS, nom).
+fn trouver(http: &ureq::Agent, adresses: &[(String, bool)]) -> Option<(String, bool, String)> {
+    let page = |u: String| http.get(&u).call().ok().filter(|r| r.status() == 200).and_then(|r| r.into_string().ok());
+    adresses.iter().find_map(|(base, os)| {
+        let nom = if *os { page(format!("{base}/")).filter(|p| p.to_lowercase().contains("unifi")).map(|_| "UniFi OS".to_string()) } else {
+            let v: Value = serde_json::from_str(&page(format!("{base}/status"))?).ok()?;
+            v["meta"]["server_version"].as_str().map(|n| f!("Contrôleur UniFi {n}" => "UniFi controller {n}"))
+        };
+        Some((base.clone(), *os, nom?))
+    })
+}
+
 /// Reconnaît une console ou un contrôleur UniFi, sans mot de passe.
 pub fn identite(ip: &str) -> Option<String> {
     if !maison(ip) { return None; }
-    let http = agent_https(6);
-    let page = |u: String| http.get(&u).call().ok().filter(|r| r.status() == 200).and_then(|r| r.into_string().ok());
-    if page(format!("https://{ip}/")).is_some_and(|p| p.to_lowercase().contains("unifi")) { return Some("UniFi OS".into()); }
-    let v: Value = serde_json::from_str(&page(format!("https://{ip}:8443/status"))?).ok()?;
-    v["meta"]["server_version"].as_str().map(|n| f!("Contrôleur UniFi {n}" => "UniFi controller {n}"))
+    trouver(&agent_https(6), &adresses(ip)).map(|t| t.2)
 }
 
 fn elements(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
@@ -81,10 +92,8 @@ impl UniFi {
         (self.cookie, self.csrf) = Default::default();
         if self.base.is_empty() {
             if !maison(&self.ip) { return Err(tr("Adresse hors de la maison", "Address outside the home network").into()); }
-            // UniFi OS montre sa page à la racine ; le contrôleur seul est sur le port 8443.
-            let u = format!("https://{}", self.ip);
-            self.os = self.http.get(&u).call().is_ok_and(|r| r.status() == 200);
-            self.base = if self.os { u } else { format!("{u}:8443") };
+            let t = trouver(&self.http, &adresses(&self.ip)).ok_or(tr("Aucun UniFi ne répond à cette adresse", "No UniFi answers at this address"))?;
+            (self.base, self.os) = (t.0, t.1);
         }
         let url = format!("{}{}", self.base, if self.os { "/api/auth/login" } else { "/api/login" });
         let r = self.demande("POST", &url, Some(&json!({"username": self.nom, "password": self.mdp, "remember": false})));
@@ -328,6 +337,18 @@ mod tests {
             let e = Routeur::lire(&mut u).unwrap();
             assert!(e.regles.is_empty() && e.reservations.is_empty());
         }
+    }
+
+    /// Un UniFi OS Server répond sur un autre port qu'une console.
+    #[test]
+    fn adresse_trouvee() {
+        let sert = |chemin: &'static str, page: &'static str| format!("http://127.0.0.1:{}", serveur(move |_, c, _| if c == chemin { (200, page.into()) } else { (404, String::new()) }));
+        let (autre, os, seul) = (sert("/", "<title>NAS</title>"), sert("/", "<title>UniFi OS</title>"), sert("/status", r#"{"meta":{"rc":"ok","server_version":"9.0.1"}}"#));
+        let vu = |l: &[(&String, bool)]| trouver(&ureq::agent(), &l.iter().map(|x| (x.0.clone(), x.1)).collect::<Vec<_>>()).map(|t| (t.0, t.1));
+        assert_eq!(vu(&[(&autre, true), (&os, true), (&seul, false)]), Some((os.clone(), true)));
+        assert_eq!(vu(&[(&autre, true), (&autre, true), (&seul, false)]), Some((seul.clone(), false)));
+        assert_eq!(vu(&[(&autre, true), (&os, false)]), None);
+        assert_eq!(adresses("192.168.1.2").map(|a| a.0), ["https://192.168.1.2", "https://192.168.1.2:11443", "https://192.168.1.2:8443"]);
     }
 
     #[test]
