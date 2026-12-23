@@ -37,8 +37,11 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cargo build --release --locked --target aarch64-pc-windows-msvc
           if ($LASTEXITCODE) { exit 1 }
-          Remove-Item target/aarch64-pc-windows-msvc/debug/deps/gipdada_router-*.exe -ErrorAction SilentlyContinue
-          cargo test --no-run --locked --target aarch64-pc-windows-msvc
+          # Cargo dit où est le programme d'essais : son dossier change selon les versions.
+          $essais = cargo test --no-run --locked --target aarch64-pc-windows-msvc --message-format=json | ConvertFrom-Json | Where-Object { $_.executable } | Select-Object -ExpandProperty executable
+          if ($LASTEXITCODE -or -not $essais) { throw 'Essais ARM64 non compilés' }
+          New-Item -ItemType Directory -Force target/essais-arm | Out-Null
+          Copy-Item $essais target/essais-arm/essais.exe
         shell: pwsh
       - name: Installateurs
         shell: pwsh
@@ -53,7 +56,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: essais-arm
-          path: target/aarch64-pc-windows-msvc/debug/deps/gipdada_router-*.exe
+          path: target/essais-arm/essais.exe
           if-no-files-found: error
 
   # Sur un vrai Windows ARM : les essais, puis l'installateur doit poser la version ARM64.
