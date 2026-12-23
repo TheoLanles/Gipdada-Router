@@ -152,6 +152,7 @@ L'application communique uniquement avec les routeurs et les appareils du résea
 
 - Réglages, dernières lectures, journal et analyses : `%LOCALAPPDATA%\ControleReseau\`
 - Mots de passe des routeurs : Gestionnaire d'identification de Windows (service « ControleReseau »)
+- Clés SSH des switchs 3Com déjà vus : `ssh_connus`, dans le premier dossier ci-dessus. Si une clé change, rien n'est envoyé au switch
 - Journal des appels : affiché seulement, jamais enregistré sur le PC.
 - Clés Wi-Fi : jamais enregistrées par l'application. Une image enregistrée dans Téléchargements y reste.
 
@@ -171,7 +172,7 @@ cargo build --release
 
 Essais sans toucher aux vraies données : variables `RESEAU_DOSSIER` (autre dossier) et `RESEAU_COFFRE` (autre coffre de mots de passe).
 
-En console, lecture seule, mot de passe dans `RESEAU_MDP` : `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|asus|bbox|fritz|mikrotik|unifi|upnp> <IP>`, et `gipdada-router --analyser <IP> [complet]`.
+En console, lecture seule, mot de passe dans `RESEAU_MDP` : `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|asus|bbox|fritz|mikrotik|unifi|upnp|switch> <IP>`, et `gipdada-router --analyser <IP> [complet]`.
 
 Publication d'une version : modifier `version` dans `Cargo.toml`, lancer `cargo build`, écrire son passage dans `CHANGELOG.md`, puis pousser l'étiquette `v` suivie du même numéro. GitHub compile, construit les installateurs et publie.
 
