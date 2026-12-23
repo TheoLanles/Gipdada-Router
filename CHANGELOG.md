@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Switchs 3Com : avec le compte du switch, l'application allume ou éteint un port, change son nom, sa vitesse et son VLAN, et redémarre le switch. Elle essaie SSH, puis Telnet. Le port par lequel passe le PC est protégé.
 - Corrigé : au lancement, le fond Mica ou Mica Alt restait parfois une couleur unie.
 
 ## 0.7.0

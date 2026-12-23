@@ -47,7 +47,7 @@ fn prises(v: &Value) -> Vec<Prise> {
     l().filter(|(n, d)| if dsa { d["devtype"] == "dsa" } else { d["devtype"] == "ethernet" && !n.contains('.') }).map(|(n, d)| Prise {
         nom: n.clone(), branchee: d["carrier"] == true, vitesse: if d["carrier"] == true { vitesse(&txt(&d["speed"])) } else { String::new() },
         max: liste(&d["link-supported"]).iter().filter_map(|m| m.split("base").next()?.parse().ok()).max().unwrap_or(0),
-        recu: nombre(&d["statistics"]["rx_bytes"]).unwrap_or(0) as u64, envoye: nombre(&d["statistics"]["tx_bytes"]).unwrap_or(0) as u64,
+        recu: nombre(&d["statistics"]["rx_bytes"]).unwrap_or(0) as u64, envoye: nombre(&d["statistics"]["tx_bytes"]).unwrap_or(0) as u64, reglage: None,
     }).collect()
 }
 

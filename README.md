@@ -93,8 +93,9 @@ Les captures ci-dessous présentent un réseau fictif.
 | Répéteurs Wi-Fi et leurs appareils | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
 | Services, journal du routeur, fuseau horaire | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | fuseau horaire | ❌ | ❌ | ❌ | ❌ |
 | Voyants | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Testé sur un appareil réel** | Livebox 5 | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | lecture seulement | Switch 3Com |
+| Ports d'un switch : marche, nom, vitesse, VLAN | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | 3Com |
+| Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 3Com |
+| **Testé sur un appareil réel** | Livebox 5 | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | lecture seulement | Switch 3Com, en lecture |
 
 1. État de la connexion et adresse IP publique seulement.
 2. Appareils en Wi-Fi sur ce routeur seulement.
@@ -109,7 +110,7 @@ Les captures ci-dessous présentent un réseau fictif.
 11. L'ancienne règle est supprimée puis recréée avec les changements ; en cas d'échec, l'ancienne est remise.
 12. Livebox 6 et 7 seulement.
 
-**Switchs gérés (HP, Dell, 3Com, Cisco…)** : l'application les trouve sur le réseau et affiche leurs ports, leur vitesse, leur trafic, leurs erreurs et les appareils branchés sur chaque port. Le SNMP (v1 ou v2c) doit être activé en lecture sur le switch. Rien n'y est modifié. Essayé en vrai sur un switch 3Com seulement.
+**Switchs gérés (HP, Dell, 3Com, Cisco…)** : l'application les trouve sur le réseau et affiche leurs ports, leur vitesse, leur trafic, leurs erreurs et les appareils branchés sur chaque port. Le SNMP (v1 ou v2c) doit être activé en lecture sur le switch. Avec le compte d'un switch 3Com, elle peut aussi allumer ou éteindre un port, changer son nom, sa vitesse et son VLAN, et redémarrer le switch. Elle passe par SSH, ou par Telnet (non chiffré) si SSH n'est pas disponible. Les autres marques sont seulement lues. Essayé en vrai sur un switch 3Com, en lecture ; les modifications n'ont été essayées que sur un switch simulé.
 
 **Limites connues**
 

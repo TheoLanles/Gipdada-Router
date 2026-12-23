@@ -117,7 +117,7 @@ impl Freebox {
             let (id, on) = (txt(&p["id"]), p["link"] == "up");
             let s = self.lire(&format!("v4/switch/port/{id}/stats")).unwrap_or_default();
             let octets = |k: &str| nombre(&s[k]).unwrap_or(0) as u64;
-            l.push(Prise { nom: format!("Port {id}"), branchee: on, vitesse: if on { debit(txt(&p["speed"]).parse().unwrap_or(0)) } else { String::new() }, recu: octets("rx_good_bytes"), envoye: octets("tx_bytes"), max: 0 });
+            l.push(Prise { nom: format!("Port {id}"), branchee: on, vitesse: if on { debit(txt(&p["speed"]).parse().unwrap_or(0)) } else { String::new() }, recu: octets("rx_good_bytes"), envoye: octets("tx_bytes"), max: 0, reglage: None });
         }
         l.sort_by(|a, b| a.nom.cmp(&b.nom));
         Ok(l)

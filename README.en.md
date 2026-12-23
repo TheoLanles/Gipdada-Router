@@ -93,8 +93,9 @@ The screenshots below show a fictitious network.
 | Wi-Fi repeaters and their devices | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
 | Services, router log, time zone | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | time zone | ❌ | ❌ | ❌ | ❌ |
 | Indicator lights | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Tested on a real device** | Livebox 5 | API reading only ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | reading only | 3Com switch |
+| Ports of a switch: on or off, name, speed, VLAN | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | 3Com |
+| Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 3Com |
+| **Tested on a real device** | Livebox 5 | API reading only ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | reading only | 3Com switch, reading |
 
 1. Connection status and public IP address only.
 2. Devices on this router's own Wi-Fi only.
@@ -109,7 +110,7 @@ The screenshots below show a fictitious network.
 11. The old rule is deleted, then created again with the changes; if that fails, the old one is put back.
 12. Livebox 6 and 7 only.
 
-**Managed switches (HP, Dell, 3Com, Cisco…)**: the application finds them on the network and shows their ports, speed, traffic, errors and the devices plugged into each port. SNMP (v1 or v2c) must be enabled for reading on the switch. Nothing is changed on it. Tried for real on a 3Com switch only.
+**Managed switches (HP, Dell, 3Com, Cisco…)**: the application finds them on the network and shows their ports, speed, traffic, errors and the devices plugged into each port. SNMP (v1 or v2c) must be enabled for reading on the switch. With the account of a 3Com switch, it can also turn a port on or off, change its name, speed and VLAN, and restart the switch. It uses SSH, or Telnet (not encrypted) when SSH is not available. Other brands are only read. Tried for real on a 3Com switch, for reading; changes have only been tried on a simulated switch.
 
 **Known limitations**
 

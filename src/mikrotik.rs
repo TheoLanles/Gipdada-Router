@@ -137,7 +137,7 @@ impl Routeur for MikroTik {
         // « 1G-baseT-full », ou « 1000M-full » avant RouterOS 7.12.
         let vitesse = |t: &str| { let t = t.split('-').next().unwrap_or(""); if let Some(n) = t.strip_suffix('G') { n.parse::<f32>().ok().map(|n| (n * 1000.0) as u32) } else { t.strip_suffix('M').and_then(|n| n.parse().ok()) } };
         Ok(elements(&self.table("interface/ethernet")?).map(|p| Prise { nom: txt(&p["name"]), branchee: vrai(&p["running"]), vitesse: String::new(), max: txt(&p["advertise"]).split(',').filter_map(vitesse).max().unwrap_or(0),
-            recu: txt(&p["rx-bytes"]).parse().unwrap_or(0), envoye: txt(&p["tx-bytes"]).parse().unwrap_or(0) }).collect())
+            recu: txt(&p["rx-bytes"]).parse().unwrap_or(0), envoye: txt(&p["tx-bytes"]).parse().unwrap_or(0), reglage: None }).collect())
     }
 
     fn modifier_regle(&mut self, avant: &Regle, n: &NouvelleRegle) -> Res<String> {

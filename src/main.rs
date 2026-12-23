@@ -2,6 +2,7 @@
 //! Gipdada-Router : les box et bornes Wi-Fi de la maison dans une seule fenêtre.
 mod asus;
 mod avance;
+mod comware;
 mod outils;
 mod barre;
 mod bbox;
@@ -532,6 +533,8 @@ impl Fiche {
                 Evt::Etat(Err(x)) => { noter(Niveau::Erreur, &self.c.nom, &x); self.message = Some((false, x)); }
                 Evt::Fait(r) => {
                     let a = self.attente.pop_front();
+                    // Le dernier relevé montre encore l'ancien réglage.
+                    if matches!(a, Some(Action::Port(..))) { self.debits.releve = None; }
                     let titre = a.as_ref().map(|a| a.titre()).unwrap_or_default();
                     let (ok, m) = match r { Ok(m) if a.is_some_and(|a| a.bavarde()) => (true, m), Ok(_) => (true, f!("{titre} : fait" => "{titre}: done")), Err(x) => (false, f!("{titre} : {x}" => "{titre}: {x}")) };
                     noter(if ok { Niveau::Ok } else { Niveau::Erreur }, &self.c.nom, &m);
@@ -614,6 +617,8 @@ struct App {
     ouverture: Ouverture,
     /// Textes tapés dans les réglages simples : (routeur, réglage).
     saisies: HashMap<(String, String), String>,
+    /// Port de switch en cours de modification : routeur, avant, après, VLAN tapé.
+    port_modifie: Option<(String, ReglagePort, ReglagePort, String)>,
     dmz: String,
     reserve: (String, String),
     analyses: nmap::Analyses,
@@ -649,6 +654,7 @@ impl App {
             modifiee: None,
             ouverture: Ouverture::default(),
             saisies: HashMap::new(),
+            port_modifie: None,
             analyses, nmap: nmap::trouver().is_some(), cible: String::new(), complet: false, vue: String::new() };
         maj::ranger();
         // Version de test : ouvre la page Analyse et lance une analyse.
@@ -1618,8 +1624,11 @@ impl App {
         self.materiel(ui, e);
         self.toutes_les_infos(ui, e);
         ui.add_space(20.0);
-        if self.capacites().local && !self.capacites().lecture && action(ui, self.fiches[self.courant()].repos(), RichText::new(tr("Redémarrer…", "Restart…")).color(rouge())).clicked() {
-            self.demander(Action::Redemarrer, if est_box(&self.fiches[self.courant()].c.genre) {
+        let switch = self.fiches[self.courant()].c.genre == "switch";
+        if self.capacites().local && (!self.capacites().lecture || e.prises.iter().any(|p| p.reglage.is_some())) && action(ui, self.fiches[self.courant()].repos(), RichText::new(tr("Redémarrer…", "Restart…")).color(rouge())).clicked() {
+            self.demander(Action::Redemarrer, if switch {
+                tr("Redémarrer le switch ? Tout ce qui y est branché perd le réseau une à deux minutes : box, bornes Wi-Fi, téléphones. Vérifie que personne n'est en appel. Un réglage fait ailleurs et non enregistré sera perdu.", "Restart the switch? Everything plugged into it loses the network for one or two minutes: router, access points, telephones. Make sure nobody is on a call. A setting made elsewhere and not saved will be lost.")
+            } else if est_box(&self.fiches[self.courant()].c.genre) {
                 tr("Redémarrer la box ? Internet, le Wi-Fi, la télé et le téléphone seront coupés quelques minutes. Vérifie que personne n'est en appel.", "Restart the router? Internet, Wi-Fi, TV and the telephone will be down for a few minutes. Make sure nobody is on a call.")
             } else if self.sur_principal() { tr("Redémarrer ce routeur ? Internet et le Wi-Fi seront coupés une à deux minutes.", "Restart this router? Internet and Wi-Fi will be down for one or two minutes.") } else { tr("Redémarrer cette borne ? Son Wi-Fi sera coupé une à deux minutes.", "Restart this access point? Its Wi-Fi will be down for one or two minutes.") });
         }
@@ -2254,6 +2263,8 @@ fn lire_console(genre: &str, ip: &str) -> Res<()> {
 }
 
 fn main() -> eframe::Result {
+    // Lancé par ssh, qui demande le mot de passe du switch : rien d'autre à faire.
+    if let Ok(m) = std::env::var(comware::ASKPASS) { println!("{m}"); return Ok(()); }
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "--lire") {
         if let Err(e) = lire_console(args.get(2).map_or("", |s| s), args.get(3).map_or("", |s| s)) { eprintln!("Erreur : {e}"); std::process::exit(1); }
@@ -2281,6 +2292,23 @@ fn main() -> eframe::Result {
             }
             let t = Instant::now();
             println!("prises seules : {:?} en {:?}", r.lire_prises().map(|l| l.len()), t.elapsed());
+            return Ok(());
+        }
+        // Réglages lus par la ligne de commande : RESEAU_UTILISATEUR, RESEAU_MDP, et RESEAU_ACCES pour d'autres ports que « 22,23 ».
+        if args.get(3).is_some_and(|a| a == "cli") {
+            let v = |n: &str| std::env::var(n).unwrap_or_default();
+            let acces = v("RESEAU_ACCES").split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).unwrap_or((22, 23));
+            let t = Instant::now();
+            match comware::ouvrir(&ip, acces, &v("RESEAU_UTILISATEUR"), &v("RESEAU_MDP"), None) {
+                Ok(mut c) => { println!("{} en {:?}", c.proto, t.elapsed()); for p in c.ports().unwrap_or_default() { println!("{p:?}"); } println!("ce PC : {:?}, en {:?}", comware::mon_ip(&ip).and_then(|i| c.port_de(&i)), t.elapsed()); }
+                Err(x) => println!("ERREUR {x} en {:?}", t.elapsed()),
+            }
+            return Ok(());
+        }
+        if genre == "switch" {
+            let mut s = snmp::Snmp::new(&ip, 161, &c.and_then(|c| c.mdp()).filter(|m| !m.is_empty()).unwrap_or_else(|| "public".into()), Duration::from_millis(1500)).unwrap();
+            if !s.repond() { println!("pas de réponse"); }
+            for a in &args[3..] { let l = s.colonne(a); println!("### {a} : {}", l.len()); for (o, v) in l.iter().take(40) { println!("{} = {}", o.iter().map(|n| n.to_string()).collect::<Vec<_>>().join("."), match v { snmp::Val::Octets(o) if o.iter().any(|b| *b < 32 || *b > 126) => format!("0x{}", hex(o)), snmp::Val::Octets(_) => v.texte(), v => format!("{v:?}") }); } }
             return Ok(());
         }
         if genre == "openwrt" || genre == "miwifi" {

@@ -77,7 +77,7 @@ fn prises(appareils: &Value) -> Vec<Prise> {
             let n = [txt(&p["name"]), format!("Port {}", txt(&p["port_idx"]))].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
             let on = p["up"] == true;
             Prise { nom: if seul { n } else { format!("{boitier}, {n}") }, branchee: on, vitesse: if on { debit(nombre(&p["speed"]).unwrap_or(0) as u32) } else { String::new() }, max: prise_max(&txt(&p["media"])),
-                recu: nombre(&p["rx_bytes"]).unwrap_or(0) as u64, envoye: nombre(&p["tx_bytes"]).unwrap_or(0) as u64 }
+                recu: nombre(&p["rx_bytes"]).unwrap_or(0) as u64, envoye: nombre(&p["tx_bytes"]).unwrap_or(0) as u64, reglage: None }
         }).collect::<Vec<_>>()
     }).collect()
 }

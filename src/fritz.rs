@@ -154,7 +154,7 @@ impl Fritz {
         let s = self.commande("LANEthernetInterfaceConfig", "GetStatistics", &[])?;
         let v = |m: &Champs, k: &str| m.get(k).cloned().unwrap_or_default();
         let on = v(&i, "NewStatus") == "Up";
-        Ok(vec![Prise { nom: "LAN".into(), branchee: on, vitesse: if on { debit(v(&i, "NewMaxBitRate").parse().unwrap_or(0)) } else { String::new() }, recu: v(&s, "NewBytesReceived").parse().unwrap_or(0), envoye: v(&s, "NewBytesSent").parse().unwrap_or(0), max: 0 }])
+        Ok(vec![Prise { nom: "LAN".into(), branchee: on, vitesse: if on { debit(v(&i, "NewMaxBitRate").parse().unwrap_or(0)) } else { String::new() }, recu: v(&s, "NewBytesReceived").parse().unwrap_or(0), envoye: v(&s, "NewBytesSent").parse().unwrap_or(0), max: 0, reglage: None }])
     }
 
     fn lire_wifi(&mut self, e: &mut Etat) -> Res<()> {

@@ -15,14 +15,14 @@ fn valeur(v: &str) -> String {
     }
 }
 
-fn octets(n: u64) -> String {
+pub fn octets(n: u64) -> String {
     let (n, u) = if n >= 1 << 30 { (n as f64 / (1u64 << 30) as f64, tr("Go", "GB")) } else { (n as f64 / (1u64 << 20) as f64, tr("Mo", "MB")) };
     let t = format!("{n:.1} {u}");
     if langue::anglais() { t } else { t.replace('.', ",") }
 }
 
 /// Octets par seconde → débit en bits, comme sur les offres Internet.
-fn en_direct(o: f64) -> String {
+pub fn en_direct(o: f64) -> String {
     let b = o * 8.0;
     let t = if b >= 1e9 { format!("{:.2} Gb/s", b / 1e9) } else if b >= 1e6 { format!("{:.1} Mb/s", b / 1e6) } else { format!("{:.0} kb/s", b / 1e3) };
     if langue::anglais() { t } else { t.replace('.', ",") }
@@ -76,6 +76,7 @@ impl App {
                 });
             });
         }
+        let a_regler = self.carte_switch(ui, e);
         ui.add_space(8.0);
         carte(ui, |ui| {
             ui.label(titre(tr("Ports Ethernet", "Ethernet ports")));
@@ -87,6 +88,7 @@ impl App {
                 f.suivre_debit();
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
             }
+            if a_regler { self.ports_switch(ui, e); return; }
             let frais = f.debits.releve.as_ref().is_some_and(|r| r.0.elapsed() < f.rythme() * 3);
             let l = etaler(ui, ui.available_width(), &[80.0, 120.0, 90.0, 110.0, 110.0, 90.0, 90.0], &[1.0; 7]);
             egui::Grid::new("ports_ethernet").num_columns(7).spacing([ui.spacing().item_spacing.x, 5.0]).show(ui, |ui| {

@@ -113,7 +113,12 @@ pub struct Sauvegarde { pub auto: bool, pub date: String }
 /// Prise réseau du routeur, avec ce qui y est passé depuis son démarrage.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct Prise { pub nom: String, pub branchee: bool, pub vitesse: String, /** Le plus que sache faire la prise, en Mb/s. 0 : inconnu. */ pub max: u32, pub recu: u64, pub envoye: u64 }
+pub struct Prise { pub nom: String, pub branchee: bool, pub vitesse: String, /** Le plus que sache faire la prise, en Mb/s. 0 : inconnu. */ pub max: u32, pub recu: u64, pub envoye: u64, /** Réglages du port, si l'app peut les changer. */ pub reglage: Option<ReglagePort> }
+
+/// Réglages d'un port de switch.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ReglagePort { /** Nom donné par le switch, « Ethernet1/0/3 ». */ pub itf: String, pub nom: String, pub allume: bool, pub vitesse: String, pub duplex: String, pub vlan: u16, /** access, trunk, hybrid ou route. */ pub mode: String, /** Ce PC passe par ce port. */ pub ce_pc: bool }
 
 /// Appel du journal de la box, déjà passé.
 #[derive(Clone, Debug, Default)]
@@ -318,6 +323,8 @@ pub enum Action {
     /// Coupe et relance la connexion Internet.
     Reconnecter,
     Redemarrer,
+    /// Réglages d'un port de switch : avant, après.
+    Port(ReglagePort, ReglagePort),
 }
 
 /// Ce que l'interface a le droit de proposer pour un appareil.
@@ -408,7 +415,7 @@ pub trait Routeur: Send {
 
 impl Action {
     /// La réponse du routeur dit quelque chose d'utile : elle s'affiche à la place de « fait ».
-    pub fn bavarde(&self) -> bool { matches!(self, Action::ChercherMaj | Action::MettreAJour(_) | Action::Regler(_, Valeur::Bouton)) }
+    pub fn bavarde(&self) -> bool { matches!(self, Action::ChercherMaj | Action::MettreAJour(_) | Action::Port(..) | Action::Regler(_, Valeur::Bouton)) }
 
     /// Mot à taper pour confirmer ce qui coupe Internet et le téléphone un bon moment.
     pub fn mot(&self) -> Option<&'static str> {
@@ -466,6 +473,7 @@ impl Action {
             Action::Puissance(id, v) => for r in e.radios.iter_mut().filter(|r| r.id == *id) { r.puissance = v.clone(); },
             Action::Largeur(id, v) => for r in e.radios.iter_mut().filter(|r| r.id == *id) { r.reglage_largeur = v.clone(); },
             Action::Voyants(on) => e.voyants = Some(*on),
+            Action::Port(a, n) => for p in e.prises.iter_mut().filter(|p| p.reglage.as_ref().is_some_and(|r| r.itf == a.itf)) { p.reglage = Some(n.clone()); },
             Action::Service(n, quoi) => for s in e.services.iter_mut().filter(|s| s.nom == *n) { s.marche = quoi != "stop"; },
             Action::Reveiller(_) | Action::Redemarrer | Action::Sauvegarder | Action::NommerRouteur(_) | Action::Fuseau(..) | Action::Voisins | Action::Journal | Action::Reconnecter | Action::ChercherMaj | Action::MettreAJour(_) | Action::Regler(..) | Action::AjouterOuverture(_) => {}
         }
@@ -517,6 +525,7 @@ impl Action {
             Action::Journal => tr("Lecture du journal du routeur", "Reading the router's log").into(),
             Action::Reconnecter => tr("Nouvelle connexion à Internet", "Internet reconnection").into(),
             Action::Redemarrer => tr("Redémarrage", "Restart").into(),
+            Action::Port(a, _) => f!("Réglage du port {}" => "Settings of port {}", a.itf),
         }
     }
 }
