@@ -921,9 +921,9 @@ impl App {
                 if let Some(x) = &self.ajout_erreur { ui.colored_label(rouge(), x); }
                 ui.label(RichText::new(tr("Réglables depuis l'app : Livebox, Freebox, box SFR, Bbox, FRITZ!Box, routeurs OpenWrt, Xiaomi (MiWiFi), ASUS, MikroTik et Ubiquiti UniFi. Pour les autres marques (TP-Link, Netgear…), les ports seulement, si l'UPnP du routeur est activé.", "Managed by the app: Livebox, Freebox, SFR Box, Bbox, FRITZ!Box, OpenWrt, Xiaomi (MiWiFi), ASUS, MikroTik and Ubiquiti UniFi routers. For other brands (TP-Link, Netgear…), ports only, if UPnP is enabled on the router.")).weak());
             });
-            // Prises CPL, répéteurs… : vus par la Livebox, mais sans page de réglage à piloter.
+            // Prises CPL, répéteurs… : vus par la box, mais sans page de réglage à piloter.
             let l: Vec<&Client> = self.clients().filter(|c| { let d = |k: &str| c.details.iter().find(|x| x.0 == k).map_or("", |x| x.1.as_str());
-                !self.fiches.iter().any(|f| f.c.ip == c.ip) && (matches!(d("Type"), "HomePlug" | "SAH AP") || d("Fabricant").to_lowercase().contains("tp-link")) }).collect();
+                !self.fiches.iter().any(|f| f.c.ip == c.ip) && (matches!(d("Type"), "HomePlug" | "SAH AP" | "Répéteur Wi-Fi") || d("Fabricant").to_lowercase().contains("tp-link")) }).collect();
             if !l.is_empty() {
                 ui.add_space(8.0);
                 ui.label(titre(tr("Autres équipements réseau vus par la box", "Other network equipment seen by the router")));
@@ -1633,12 +1633,17 @@ impl App {
             let f = &self.fiches[*i];
             carte::Source { id: &f.c.id, genre: &f.c.genre, nom: &f.c.nom, ip: &f.c.ip, couleur: f.situation().0, clients: self.clients_de(*i) }
         }).collect();
+        // Un répéteur vu par la box, sauf s'il a déjà été ajouté comme routeur.
+        let repeteurs: Vec<(Client, Vec<Client>)> = listes.iter().flat_map(|s| carte::repeteurs(&s.clients)).filter(|r| !self.fiches.iter().any(|f| f.c.ip == r.0.ip)).collect();
+        let listes: Vec<carte::Source> = listes.into_iter().chain(repeteurs.iter().map(|(r, l)| carte::Source { id: &r.mac, genre: carte::REPETEUR, nom: &r.nom, ip: &r.ip, couleur: vert(), clients: l.clone() })).collect();
         let mut noeuds = carte::organiser(&listes, self.hors_ligne);
         if seul.is_some() { noeuds = carte::replier(noeuds); }
         let q = self.filtre.trim().to_lowercase();
         let clic = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| carte::dessiner(ui, &noeuds, &q)).inner;
         match clic {
             Some(carte::Clic::Appareil(c)) => { let ip = c.ip.clone(); self.detail = Some((*c, ip)); }
+            // Un répéteur n'a pas de page à lui : sa fiche d'appareil.
+            Some(carte::Clic::Routeur(id)) if repeteurs.iter().any(|r| r.0.mac == id) => if let Some(c) = repeteurs.iter().find(|r| r.0.mac == id).map(|r| r.0.clone()) { let ip = c.ip.clone(); self.detail = Some((c, ip)); },
             // Depuis la carte d'un routeur, on passe à la carte de l'autre.
             Some(carte::Clic::Routeur(id)) => if seul.is_none() { self.aller(Page::Routeur(id, Onglet::Resume)) } else if self.choisi().is_some_and(|i| self.fiches[i].c.id != id) { self.aller(Page::Routeur(id, Onglet::Appareils)) },
             _ => {}

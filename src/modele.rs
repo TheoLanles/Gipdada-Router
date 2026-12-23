@@ -16,6 +16,8 @@ pub struct Client {
     pub actif: bool,
     /// Lignes supplémentaires pour la fiche de l'appareil.
     pub details: Vec<(String, String)>,
+    /// Adresse MAC du répéteur par lequel il passe. Vide : relié à la box, ou inconnu.
+    pub borne: String,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

@@ -351,6 +351,7 @@ pub fn lire_clients(v: &Value, bloques: &[String]) -> Vec<Client> {
                 actif: d["Active"] == true,
                 details: details(d),
                 mac,
+                ..Default::default()
             }
         }).collect()
 }

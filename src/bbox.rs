@@ -42,6 +42,42 @@ fn canaux(w: &Value, bande: &str) -> Vec<(u32, Vec<i64>)> {
     l
 }
 
+/// Le répéteur voit mieux que la box les appareils qui passent par lui : leur vraie liaison, leur signal et leur débit.
+fn par_repeteur(r: &Value, clients: &mut [Client]) {
+    // -110 : pas de mesure.
+    let signal = |v: &Value| nombre(v).filter(|s| (-109..0).contains(s));
+    for r in liste(&r["list"]) {
+        let mac = txt(&r["macaddress"]).to_uppercase();
+        let Some(nom) = clients.iter().find(|c| c.actif && c.mac == mac).map(|c| if c.nom.is_empty() { mac.clone() } else { c.nom.clone() }) else { continue };
+        let mut relies = 0;
+        for c in clients.iter_mut().filter(|c| c.actif && c.mac != mac) {
+            let vus: Vec<&Value> = liste(&r["stations"]).filter(|s| ["macaddress", "mldMacAddress"].iter().any(|k| txt(&s[*k]).eq_ignore_ascii_case(&c.mac))).collect();
+            let Some(s) = vus.first() else { continue };
+            relies += 1;
+            c.borne = mac.clone();
+            c.details.push(("Borne Wi-Fi".into(), nom.clone()));
+            // En Wi-Fi 7, un appareil peut être vu une fois par bande : la liaison donnée par la box reste la bonne.
+            if vus.len() > 1 { continue; }
+            let lien = txt(&s["link"]);
+            let cable = lien == "Ethernet";
+            c.lien = liaison(&lien, "");
+            c.signal = if cable { None } else { signal(&s["rssi"]) };
+            // En Mb/s sur le câble, en kb/s en Wi-Fi.
+            let vitesse = nombre(&s["rate"]).unwrap_or(0) / if cable { 1 } else { 1000 };
+            if vitesse > 0 { c.details.push(("Débit de la liaison".into(), debit(vitesse as u32))); }
+            let norme = txt(&s["standard"]);
+            if !cable && !norme.is_empty() { c.details.push(("Norme Wi-Fi".into(), format!("802.11{norme}"))); }
+        }
+        if let Some(c) = clients.iter_mut().find(|c| c.mac == mac) {
+            c.lien = liaison(&txt(&r["link"]), "");
+            c.signal = signal(&r["mesh"][0]["rssi"]);
+            let version = txt(&r["version"]);
+            if !version.is_empty() { c.details.push(("Logiciel".into(), version)); }
+            c.details.push(("Appareils connectés".into(), relies.to_string()));
+        }
+    }
+}
+
 /// Corps de formulaire. Il est aussi recopié dans un en-tête : rien d'autre que de l'ASCII.
 fn formulaire(params: &[(&str, &str)]) -> String {
     let coder = |s: &str| s.bytes().map(|o| if o.is_ascii_alphanumeric() || b"-_.~".contains(&o) { (o as char).to_string() } else { format!("%{o:02X}") }).collect::<String>();
@@ -270,6 +306,8 @@ impl Bbox {
                 signal: nombre(&h["wireless"]["rssi0"]).filter(|s| actif && *s < 0), actif, details: details.into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), ..Default::default()
             }
         }).collect();
+        // Facultatif : tous les modèles n'ont pas cette page.
+        if let Ok(r) = self.lire("wireless/repeater") { par_repeteur(&r, &mut e.clients); }
         Ok(())
     }
 
@@ -417,9 +455,13 @@ mod tests {
             "nat/dmz" => json!({"nat": {"dmz": {"enable": 0, "ipaddress": ""}}}),
             "dhcp" => json!({"dhcp": {"enable": 1, "minaddress": "192.168.1.10", "maxaddress": "192.168.1.200", "leasetime": 86400}}),
             "dhcp/clients" => json!({"dhcp": {"clients": [{"id": 2, "enable": 1, "hostname": "nas", "macaddress": "02:00:00:00:00:01", "ipaddress": "192.168.1.9"}]}}),
+            "wireless/repeater" => json!({"stationscount": 1, "list": [{"id": 1, "macaddress": "02:00:00:00:00:10", "link": "Wifi 6", "version": "SG_1", "mesh": [{"rssi": "-66", "macaddress": "02:00:00:00:00:99"}], "stations": [
+                {"rate": 650000, "macaddress": "02:00:00:00:00:02", "mldMacAddress": "00:00:00:00:00:00", "link": "Wifi 5", "rssi": "-71", "standard": "ac"},
+                {"rate": 1000, "macaddress": "02:00:00:00:00:01", "mldMacAddress": "00:00:00:00:00:00", "link": "Ethernet", "rssi": "-110", "standard": ""}]}]}),
             "hosts" => json!({"hosts": {"list": [
                 {"id": 7, "active": 1, "hostname": "nas", "ipaddress": "192.168.1.9", "macaddress": "02:00:00:00:00:01", "link": "Ethernet", "wireless": {"band": "", "rssi0": 0}, "informations": {"type": "Serveur NAS"}, "firstseen": "2025-12-15T13:57:48+0100", "lastseen": 0, "lease": 0},
                 {"id": 8, "active": 1, "hostname": "Télé salon", "ipaddress": "192.168.1.8", "macaddress": "02:00:00:00:00:02", "link": "Wifi 5Legacy", "wireless": {"band": "5", "rssi0": "-61"}, "lease": 3700},
+                {"id": 10, "active": 1, "hostname": "Répéteur", "ipaddress": "192.168.1.7", "macaddress": "02:00:00:00:00:10", "link": "Wifi BH", "wireless": {"band": 6, "rssi0": "-67"}, "informations": {"type": "Répéteur Wi-Fi"}},
                 {"id": 9, "active": 0, "hostname": "", "ipaddress": "", "macaddress": "", "link": "Offline"}]}}),
             _ => return None,
         })
@@ -445,7 +487,10 @@ mod tests {
         assert_eq!((e.regles[1].id.as_str(), e.regles[1].origine.as_str()), ("upnp TCP 51413", "upnp"));
         assert!(e.parefeu.as_ref().is_some_and(|p| p.ping4 && p.upnp && p.dmz.is_none()));
         assert_eq!((e.plage_dhcp.as_str(), e.reservations[0].ip.as_str()), ("192.168.1.10 à 192.168.1.200", "192.168.1.9"));
-        assert_eq!(e.clients.iter().map(|c| (c.nom.as_str(), c.lien.as_str(), c.signal)).collect::<Vec<_>>(), [("nas", "Câble", None), ("Télé salon", "Wi-Fi 5", Some(-61))]);
+        assert_eq!(e.clients.iter().map(|c| (c.nom.as_str(), c.lien.as_str(), c.signal)).collect::<Vec<_>>(), [("nas", "Câble", None), ("Télé salon", "Wi-Fi 5", Some(-71)), ("Répéteur", "Wi-Fi 6", Some(-66))]);
+        let detail = |i: usize, k: &str| e.clients[i].details.iter().find(|d| d.0 == k).map_or("", |d| d.1.as_str());
+        assert_eq!((detail(0, "Débit de la liaison"), detail(0, "Norme Wi-Fi"), detail(1, "Débit de la liaison"), detail(1, "Norme Wi-Fi"), detail(1, "Borne Wi-Fi")), ("1 Gb/s", "", "650 Mb/s", "802.11ac", "Répéteur"));
+        assert_eq!((e.clients[1].borne.as_str(), e.clients[2].borne.as_str(), detail(2, "Appareils connectés"), detail(2, "Logiciel")), ("02:00:00:00:00:10", "", "2", "SG_1"));
     }
 
     #[test]
