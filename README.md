@@ -102,7 +102,7 @@ Les captures ci-dessous présentent un réseau fictif.
 - Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La prise en charge de la Freebox, des box SFR et Bbox, des routeurs ASUS, FRITZ!Box, MikroTik et Ubiquiti UniFi et d'OpenWrt en routeur principal repose sur leur documentation et n'a été testée qu'avec des routeurs simulés (pour la Bbox, à partir de réponses relevées sur une vraie box). Les retours sur des modèles réels sont bienvenus dans les [Issues](../../issues).
 - « Autres » : TP-Link, Netgear et toute box dont l'UPnP est activé.
 - Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu, sauf la Bbox et les consoles UniFi.
-- Bbox : la connexion se fait en HTTPS, avec vérification du certificat ; un ancien modèle qui ne répondrait qu'en HTTP n'est pas géré. Le blocage d'Internet n'est pas proposé, car la box l'applique par un planning commun à plusieurs appareils. Un nouveau nom est conservé sur le PC, car l'enregistrer sur la box fixerait aussi l'adresse IP de l'appareil.
+- Bbox : la connexion se fait en HTTPS, avec vérification du certificat ; un ancien modèle qui ne répondrait qu'en HTTP n'est pas géré. Le blocage d'Internet n'est pas proposé, car la box l'applique par un planning commun à plusieurs appareils. Un nouveau nom est conservé sur le PC, car l'enregistrer sur la box fixerait aussi l'adresse IP de l'appareil. Les répéteurs Wi-Fi apparaissent sur la carte avec leurs appareils, en lecture seule.
 - Ubiquiti : consoles UniFi, UniFi OS Server (port 11443) et contrôleur seul (port 8443), avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
 - Téléphone : l'application affiche seulement le journal des appels et l'état de la ligne. Elle ne contient aucune commande pour appeler, faire sonner ou effacer un appel.
 - L'application demande une confirmation avant toute action entraînant une coupure.
@@ -162,7 +162,7 @@ Publication d'une version : modifier `version` dans `Cargo.toml`, lancer `cargo 
 
 Les retours et les corrections sont bienvenus dans les [Issues](../../issues) et les [Pull requests](../../pulls), en particulier pour les routeurs qui n'ont pas encore été testés sur un appareil réel. Un relevé des réponses du routeur, sans mot de passe, clé Wi-Fi ni adresse personnelle, aide beaucoup.
 
-- **[TheoLanles](https://github.com/TheoLanles)** : prise en charge de la Bbox, d'après une Bbox Wi-Fi 7.
+- **[TheoLanles](https://github.com/TheoLanles)** : prise en charge de la Bbox et de ses répéteurs, d'après une Bbox Wi-Fi 7, et d'UniFi OS Server.
 
 ## Crédits
 

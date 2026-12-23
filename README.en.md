@@ -102,7 +102,7 @@ The screenshots below show a fictitious network.
 - On real devices, reading and renaming are the main functions verified so far. Support for Freebox, SFR Box, Bbox, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi and OpenWrt as main router is based on their documentation and has only been tested with simulated routers (for the Bbox, using answers taken from a real one). Feedback from real models is welcome in the [Issues](../../issues).
 - "Others": TP-Link, Netgear and any router with UPnP enabled.
 - A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
-- Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address.
+- Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address. Wi-Fi repeaters appear on the map with their devices, read-only.
 - Ubiquiti: UniFi consoles, UniFi OS Server (port 11443) and standalone controller (port 8443), with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
 - Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
 - The application asks for confirmation before any action that causes an interruption.
@@ -160,7 +160,7 @@ Publishing a version: change `version` in `Cargo.toml`, run `cargo build`, write
 
 Feedback and fixes are welcome in the [Issues](../../issues) and [Pull requests](../../pulls), especially for routers that have not been tested on a real device yet. A capture of the router's answers, without passwords, Wi-Fi keys or personal addresses, helps a lot.
 
-- **[TheoLanles](https://github.com/TheoLanles)**: Bbox support, based on a Wi-Fi 7 Bbox.
+- **[TheoLanles](https://github.com/TheoLanles)**: support for the Bbox and its repeaters, based on a Wi-Fi 7 Bbox, and for UniFi OS Server.
 
 ## Credits
 
