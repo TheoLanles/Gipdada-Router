@@ -31,6 +31,17 @@ pub fn identite(ip: &str) -> Option<(String, String)> {
     d["modelname"].is_string().then(|| (txt(&d["modelname"]), txt(&d["running"]["version"])))
 }
 
+/// (canal, largeurs en MHz), comme sur la page de la box : 1 à 11 en 2,4 GHz, et pas de canal étroit ailleurs si elle sait faire large.
+fn canaux(w: &Value, bande: &str) -> Vec<(u32, Vec<i64>)> {
+    if bande == "24" { return (1..=11).map(|c| (c, vec![20, 40])).collect(); }
+    // Une largeur vide n'est pas permise sur ce canal.
+    let mut l: Vec<(u32, Vec<i64>)> = liste(&w["capabilities"][bande])
+        .filter_map(|c| Some((nombre(&c["channel"])? as u32, c["ht"].as_object()?.iter().filter(|h| !txt(h.1).is_empty()).filter_map(|h| h.0.parse().ok()).collect()))).collect();
+    if l.iter().any(|c| c.1.iter().any(|m| *m >= 80)) { for c in &mut l { c.1.retain(|m| *m >= 80); } }
+    l.retain(|c| !c.1.is_empty());
+    l
+}
+
 /// Corps de formulaire. Il est aussi recopié dans un en-tête : rien d'autre que de l'ASCII.
 fn formulaire(params: &[(&str, &str)]) -> String {
     let coder = |s: &str| s.bytes().map(|o| if o.is_ascii_alphanumeric() || b"-_.~".contains(&o) { (o as char).to_string() } else { format!("%{o:02X}") }).collect::<String>();
@@ -166,10 +177,8 @@ impl Bbox {
         for (id, bande) in [("24", "2.4GHz"), ("5", "5GHz"), ("6", "6GHz")] {
             let (r, s) = (&w["radio"][id], &w["ssid"][id]);
             if r.is_null() { continue; }
-            // Les canaux du 2,4 GHz ne sont donnés que par la page de la bande.
-            let canaux = self.canaux(id).unwrap_or_default();
             e.radios.push(Radio { id: id.into(), bande: bande.into(), ssid: texte(&s["id"]), canal: nombre(&r["current_channel"]).unwrap_or(0) as u32, auto: nombre(&r["channel"]) == Some(0),
-                normes: txt(&r["standard"]).trim_start_matches("11").into(), largeur: format!("{} MHz", txt(&r["current_bandwidth"])), canaux: canaux.into_iter().map(|c| c.0).collect(), active: vrai(&r["enable"]) && vrai(&s["enable"]), cachee: vrai(&s["hidden"]),
+                normes: txt(&r["standard"]).trim_start_matches("11").into(), largeur: format!("{} MHz", txt(&r["current_bandwidth"])), canaux: canaux(&w, id).into_iter().map(|c| c.0).collect(), active: vrai(&r["enable"]) && vrai(&s["enable"]), cachee: vrai(&s["hidden"]),
                 cle: Some(texte(&s["security"]["passphrase"])).filter(|k| !k.is_empty()).map(Secret), ..Default::default() });
         }
         e.wifi = Some(["24", "5", "6"].iter().any(|b| vrai(&w["radio"][*b]["enable"])));
@@ -178,10 +187,32 @@ impl Bbox {
         Ok(())
     }
 
-    /// (canal, largeurs possibles en MHz) ; aucune largeur donnée en 2,4 GHz.
-    fn canaux(&mut self, bande: &str) -> Res<Vec<(u32, Vec<i64>)>> {
-        let w = self.lire(&format!("wireless/{bande}"))?;
-        Ok(liste(&w["wireless"]["capabilities"][bande]).filter_map(|c| Some((nombre(&c["channel"])? as u32, c["ht"].as_object().map(|h| h.keys().filter_map(|l| l.parse().ok()).collect()).unwrap_or_default()))).collect())
+    /// Remplace le nom et la clé. Réseaux unifiés : la box applique aux autres bandes ce qu'on règle sur le 2,4 GHz.
+    fn changer_reseau(&mut self, bandes: &[String], nom: &str, cle: Option<&Secret>) -> Res<()> {
+        if let Some(x) = verifier_reseau(nom, cle.map(|c| c.0.as_str())) { return Err(x.into()); }
+        if nom.len() > 27 || !nom.is_ascii() { return Err(tr("La Bbox veut un nom de 27 caractères au plus, sans accent", "The Bbox needs a name of 27 characters at most, without accents").into()); }
+        let w = self.lire("wireless")?["wireless"].take();
+        let unifie = vrai(&w["unified"]);
+        if unifie && ["24", "5", "6"].iter().any(|b| !txt(&w["ssid"][*b]["id"]).is_empty() && !bandes.iter().any(|x| x == b)) { return Err(tr("Les bandes de cette Bbox partagent un seul réseau : coche-les toutes", "This Bbox uses one network for all bands: select them all").into()); }
+        let mut cibles: Vec<(&str, String)> = if unifie { vec![("24", nom.into())] } else { bandes.iter().map(|b| (b.as_str(), nom.into())).collect() };
+        // Le réseau Wi-Fi 7 séparé porte le nom principal suivi de « -Plus ».
+        if unifie && texte(&w["ssid"]["mlo"]["id"]) == format!("{}-Plus", texte(&w["ssid"]["24"]["id"])) { cibles.push(("mlo", format!("{nom}-Plus"))); }
+        for (cible, nom) in &cibles {
+            let mut p = vec![("ssid", nom.as_str())];
+            if let Some(c) = cle { p.push(("passphrase", c.0.as_str())); }
+            self.appel("PUT", &format!("wireless/{cible}"), &p)?;
+        }
+        Ok(())
+    }
+
+    fn cacher(&mut self, bande: &str, oui: bool) -> Res<()> {
+        let w = self.lire("wireless")?["wireless"].take();
+        let nom = |b: &str| texte(&w["ssid"][b]["id"]);
+        // Un nom partagé par plusieurs bandes resterait visible sur les autres.
+        for b in ["24", "5", "6", "mlo"] {
+            if b == bande || vrai(&w["unified"]) && !nom(b).is_empty() && nom(b) == nom(bande) { self.appel("PUT", &format!("wireless/{b}"), &[("hidden", un(oui))])?; }
+        }
+        Ok(())
     }
 
     fn lire_regles(&mut self, e: &mut Etat) -> Res<()> {
@@ -244,11 +275,11 @@ impl Bbox {
 
     fn changer_canal(&mut self, bande: &str, canal: Option<u32>) -> Res<()> {
         let Some(c) = canal else { self.appel("PUT", &format!("wireless/{bande}"), &[("channel", "0"), ("htbw", "0")])?; return Ok(()) };
-        let w = self.lire("wireless")?;
-        let r = &w["wireless"]["radio"][bande];
+        let w = self.lire("wireless")?["wireless"].take();
+        let r = &w["radio"][bande];
         let actuelle = nombre(&r["htbw"]).filter(|l| *l > 0).or(nombre(&r["current_bandwidth"])).unwrap_or(20);
         // Tous les canaux n'acceptent pas toutes les largeurs : la plus proche, sans dépasser l'actuelle.
-        let largeurs = self.canaux(bande)?.into_iter().find(|x| x.0 == c).ok_or(tr("Ce canal n'est pas proposé par la Bbox", "The Bbox does not offer this channel"))?.1;
+        let largeurs = canaux(&w, bande).into_iter().find(|x| x.0 == c).ok_or(tr("Ce canal n'est pas proposé par la Bbox", "The Bbox does not offer this channel"))?.1;
         let largeur = largeurs.iter().copied().filter(|l| *l <= actuelle).max().or(largeurs.iter().copied().min()).unwrap_or(actuelle);
         self.appel("PUT", &format!("wireless/{bande}"), &[("channel", &c.to_string()), ("htbw", &largeur.to_string())])?;
         Ok(())
@@ -299,7 +330,8 @@ impl Routeur for Bbox {
         match a {
             Action::Wifi(on) => { self.appel("PUT", "wireless", &[("radio.enable", un(*on))])?; }
             Action::Invite(on) => { self.appel("PUT", "wireless/guestenable", &[("enable", un(*on))])?; }
-            Action::Radio(bande, on) => { self.appel("PUT", "wireless", &[(&format!("radio.{bande}.enable"), un(*on))])?; }
+            Action::Reseau(bandes, nom, cle) => self.changer_reseau(bandes, nom, cle.as_ref())?,
+            Action::Cacher(bande, oui) => self.cacher(bande, *oui)?,
             Action::Canal(bande, c) => self.changer_canal(bande, *c)?,
             Action::RegleActive(id, on) => { self.appel("PUT", &format!("nat/rules/{id}"), &[("enable", un(*on))])?; }
             Action::SupprimerRegle(id) => match id.strip_prefix("upnp ") { Some(i) => return self.fermer_upnp(i), None => { self.appel("DELETE", &format!("nat/rules/{id}"), &[])?; } },
@@ -377,10 +409,7 @@ mod tests {
             "device/mem" => json!({"device": {"mem": {"total": 1882644, "free": 827280}}}),
             "wan/ip" => json!({"wan": {"ip": {"address": "203.0.113.5", "state": "Up", "ip6address": [{"ipaddress": "2001:db8::1"}]}, "link": {"state": "Up"}}}),
             "wan/ip/stats" => json!({"wan": {"ip": {"stats": {"rx": {"maxBandwidth": 8000000}, "tx": {"maxBandwidth": "1000000"}}}}}),
-            "wireless" => json!({"wireless": {"radio": {"24": radio(6, 20), "5": radio(36, 160), "6": radio(5, 320), "guest": {"enable": 0}}, "ssid": {"24": ssid.clone(), "5": ssid.clone(), "6": ssid, "guest": {"enable": 0}}}}),
-            "wireless/24" => json!({"wireless": {"capabilities": {"24": [{"channel": 1}, {"channel": 6}]}}}),
-            "wireless/5" => json!({"wireless": {"capabilities": {"5": [{"channel": 36, "ht": {"20": "36", "80": "x", "160": "x"}}, {"channel": 132, "ht": {"20": "132", "40": "x"}}]}}}),
-            "wireless/6" => json!({"wireless": {"capabilities": {"6": [{"channel": "5", "ht": {"320": "5"}}]}}}),
+            "wireless" => json!({"wireless": {"unified": 1, "capabilities": {"5": [{"channel": 36, "ht": {"20": "36", "80": "36-48", "160": "36-64"}}, {"channel": 40, "ht": {"20": "40"}}, {"channel": 100, "ht": {"20": "100", "160": "100-128"}}], "6": [{"channel": "5", "ht": {"320": "5"}}, {"channel": "21", "ht": {"320": ""}}]}, "radio": {"24": radio(6, 20), "5": radio(36, 160), "6": radio(5, 320), "guest": {"enable": 0}}, "ssid": {"24": ssid.clone(), "5": ssid.clone(), "6": ssid, "mlo": {"id": "maison-Plus", "enable": 1, "hidden": 0}, "guest": {"enable": 0}}}}),
             "nat/rules" => json!({"nat": {"enable": 1, "rules": [{"id": 3, "enable": 1, "description": "TÃ©lÃ©", "externalip": "", "externalport": "5000:5002", "internalport": "5000:5002", "internalip": "192.168.1.9", "protocol": "tcp,udp"}]}}),
             "upnp/igd/rules" => json!({"upnp": {"igd": {"rules": [{"id": 1, "enable": 1, "description": "jeu", "externalport": 51413, "internalport": 51413, "internalip": "192.168.1.8", "protocol": "tcp"}]}}}),
             "firewall/pingresponder" => json!({"firewall": {"pingresponder": {"enable": 1}}}),
@@ -408,7 +437,7 @@ mod tests {
         let info = |k: &str| e.infos.iter().find(|i| i.0 == k).map_or("", |i| i.1.as_str());
         assert_eq!((info("Modèle"), info("Internet"), info("Fibre"), info("Adresse IPv6")), ("F@st5696b", "Connecté", "Connecté", "2001:db8::1"));
         assert_eq!((info("Mémoire libre"), info("Débit descendant max"), info("Débit montant max")), ("807 / 1838 Mo", "8000 Mbit/s", "1000 Mbit/s"));
-        assert_eq!((e.wifi, e.invite, e.radios.len(), e.radios[0].canaux.clone(), e.radios[2].canaux.clone()), (Some(true), Some(false), 3, vec![1, 6], vec![5]));
+        assert_eq!((e.wifi, e.invite, e.radios.len(), e.radios[0].canaux.clone(), e.radios[2].canaux.clone()), (Some(true), Some(false), 3, (1..=11).collect::<Vec<_>>(), vec![5]));
         assert_eq!((e.radios[1].canal, e.radios[1].auto, e.radios[1].largeur.as_str()), (36, true, "160 MHz"));
         assert_eq!(generation(&normes(&e.radios[1].normes), "5GHz"), "Wi-Fi 7");
         assert!(e.radios[0].cle == Some(Secret("CLE".into())) && !format!("{e:?}").contains("CLE"));
@@ -426,12 +455,12 @@ mod tests {
         let mut b = vers(fausse(move |v, c, corps| if v == "GET" { reponse(c) } else { journal.lock().unwrap().push(format!("{v} {c} {corps}").trim().into()); Some(Value::Null) }));
         b.connecter("s&cret").unwrap();
         let regle = |ext: &str, int: &str| Action::AjouterRegle(NouvelleRegle { nom: "jeu".into(), proto: "TCP,UDP".into(), ext: ext.into(), int: int.into(), ip: "192.168.1.9".into() });
-        for a in [Action::Wifi(false), Action::Radio("5".into(), false), Action::Invite(true), Action::Canal("5".into(), Some(132)), Action::Canal("24".into(), Some(1)), Action::Canal("6".into(), None), regle("5000-5002", "5000-5002"), regle("8080", "80"),
+        for a in [Action::Wifi(false), Action::Reseau(vec!["24".into(), "5".into(), "6".into()], "Chez nous".into(), Some(Secret("motdepasse".into()))), Action::Cacher("24".into(), true), Action::Invite(true), Action::Canal("5".into(), Some(100)), Action::Canal("24".into(), Some(1)), Action::Canal("6".into(), None), regle("5000-5002", "5000-5002"), regle("8080", "80"),
             Action::RegleActive("3".into(), false), Action::SupprimerRegle("3".into()), Action::Ping(false, false), Action::Upnp(false), Action::Dmz(Some("192.168.1.9".into())), Action::Dmz(None),
             Action::Reserver("02:00:00:00:00:01".into(), "192.168.1.30".into()), Action::Reserver("02:00:00:00:00:02".into(), "192.168.1.31".into()), Action::Liberer("02:00:00:00:00:01".into()), Action::Plage("192.168.1.20".into(), "192.168.1.90".into()), Action::Oublier("02:00:00:00:00:02".into()),
             Action::Reveiller("02:00:00:00:00:01".into()), Action::Redemarrer] { b.agir(&a).unwrap(); }
         assert_eq!(*vues.lock().unwrap(), [
-            "PUT wireless radio.enable=0", "PUT wireless radio.5.enable=0", "PUT wireless/guestenable enable=1", "PUT wireless/5 channel=132&htbw=40", "PUT wireless/24 channel=1&htbw=20", "PUT wireless/6 channel=0&htbw=0",
+            "PUT wireless radio.enable=0", "PUT wireless/24 ssid=Chez%20nous&passphrase=motdepasse", "PUT wireless/mlo ssid=Chez%20nous-Plus&passphrase=motdepasse", "PUT wireless/24 hidden=1", "PUT wireless/5 hidden=1", "PUT wireless/6 hidden=1", "PUT wireless/guestenable enable=1", "PUT wireless/5 channel=100&htbw=160", "PUT wireless/24 channel=1&htbw=20", "PUT wireless/6 channel=0&htbw=0",
             "POST nat/rules enable=1&description=jeu&ipremote=&external_port=5000%3A5002&internal_port=5000%3A5002&ipaddress=192.168.1.9&protocol=tcp%2Cudp",
             "POST nat/rules enable=1&description=jeu&ipremote=&external_port=8080&internal_port=80&ipaddress=192.168.1.9&protocol=tcp%2Cudp",
             "PUT nat/rules/3 enable=0", "DELETE nat/rules/3", "PUT firewall/pingresponder enable=0", "PUT upnp/igd enable=0", "PUT nat/dmz enable=1&ipaddress=192.168.1.9", "PUT nat/dmz enable=0&ipaddress=",
@@ -439,8 +468,8 @@ mod tests {
             "POST dhcp/clients enable=1&hostname=Tele-salon&macaddress=02%3A00%3A00%3A00%3A00%3A02&ipaddress=192.168.1.31",
             "DELETE dhcp/clients/2", "PUT dhcp enable=1&minaddress=192.168.1.20&maxaddress=192.168.1.90&leasetime=86400", "DELETE hosts/8", "POST hosts/7 action=wakeup", "POST device/reboot"]);
         // Refusées avant d'atteindre la box.
-        for a in [regle("5000-5002", "6000-6002"), regle("55441", "80"), Action::Bloquer("02:00:00:00:00:01".into(), true)] { assert!(b.agir(&a).is_err()); }
-        assert_eq!(vues.lock().unwrap().len(), 21);
+        for a in [regle("5000-5002", "6000-6002"), regle("55441", "80"), Action::Canal("5".into(), Some(40)), Action::Radio("5".into(), false), Action::Reseau(vec!["24".into()], "Été".into(), None), Action::Reseau(vec!["24".into()], "Maison".into(), None), Action::Bloquer("02:00:00:00:00:01".into(), true)] { assert!(b.agir(&a).is_err()); }
+        assert_eq!(vues.lock().unwrap().len(), 25);
     }
 
     #[test]

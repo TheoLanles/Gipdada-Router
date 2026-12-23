@@ -1,5 +1,11 @@
 # Changelog
 
+## Non publié
+
+- Bbox : nom, mot de passe et visibilité du Wi-Fi, avec les commandes de la page web de la box.
+- Bbox : l'interrupteur par bande disparaît. La box n'a pas de commande pour éteindre une seule bande ; l'interrupteur général reste.
+- Bbox : seuls les canaux et largeurs proposés par la page de la box sont offerts.
+
 ## 0.6.6
 
 - Bbox, contribution de [TheoLanles](https://github.com/TheoLanles) ([#1](https://github.com/stevSTANY/Gipdada-Router/pull/1)) : prise en charge refaite à partir de réponses relevées sur une vraie Bbox Wi-Fi 7. La connexion passe en HTTPS et marche aussi quand le PC n'utilise pas le DNS de la box.

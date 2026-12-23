@@ -159,7 +159,7 @@ fn capacites(genre: &str, principal: bool) -> Capacites {
         "asus" => Capacites { radio: true, local: true, ..Default::default() },
         "fritz" => Capacites { radio: true, clients: true, ports: true, local: true, renommer: true, blocage: true, couper: true, ..Default::default() },
         // Renommer y fixerait aussi l'adresse IP, et son blocage passe par un planning commun à plusieurs appareils.
-        "bbox" => Capacites { radio: true, oublier: true, renommer: false, blocage: false, reseau: false, cacher: false, ..tout },
+        "bbox" => Capacites { oublier: true, renommer: false, blocage: false, ..tout },
         "miwifi" => Capacites { canal: true, radio: true, local: true, reseau: true, cacher: true, nommer: true, clients: principal, ports: principal, parefeu: principal, dhcp: principal, upnp: principal, dmz: principal, ..Default::default() },
         "upnp" => Capacites { ports: true, ..Default::default() },
         _ => Capacites { local: true, ..Default::default() },
