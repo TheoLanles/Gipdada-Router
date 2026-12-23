@@ -62,8 +62,8 @@ Les captures ci-dessous présentent un réseau fictif.
 | Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
 | Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
 | Horaires du Wi-Fi | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Durée du Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Puissance et largeur du Wi-Fi | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |

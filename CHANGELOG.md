@@ -6,6 +6,9 @@
 - Mises à jour : la recherche est refaite toutes les 6 heures quand l'application reste ouverte, et plus tôt après un échec.
 - Corrigé : une version compilée à la main ne cherchait jamais de mise à jour.
 - Versions publiées : le fichier `SHA256SUMS.txt` donne l'empreinte de chaque installateur.
+- Bbox, contribution de [TheoLanles](https://github.com/TheoLanles) ([#2](https://github.com/stevSTANY/Gipdada-Router/pull/2)) : nom, mot de passe et visibilité du Wi-Fi, avec les commandes de la page web de la box. Pas encore essayé sur une vraie box.
+- Bbox : l'interrupteur par bande disparaît. La box n'a pas de commande pour éteindre une seule bande ; l'interrupteur général reste.
+- Bbox : seuls les canaux et largeurs proposés par la page de la box sont offerts.
 
 ## 0.6.6
 
