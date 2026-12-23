@@ -43,13 +43,13 @@ impl Livebox {
         let p = json!({"applicationName": "webui", "username": self.nom, "password": self.mdp});
         let (code, v, cookie) = self.poster("sah.Device.Information", "createContext", &p, "X-Sah-Login")?;
         // Box qui démarre ou réseau qui revient de veille : réponse vide ou abîmée. Ce n'est pas un refus.
-        if v.is_null() || code >= 500 { return Err(f!("Livebox injoignable : elle a répondu sans rien dire d'utile (HTTP {code})" => "Livebox unreachable: it answered without anything useful (HTTP {code})")); }
+        if v.is_null() || code >= 500 { return Err(f!("Livebox injoignable : réponse inattendue (HTTP {code})" => "Livebox unreachable: unexpected answer (HTTP {code})")); }
         match v["data"]["contextID"].as_str() {
             Some(c) => { self.ctx = c.into(); self.cookie = cookie; Ok(()) }
             None => {
                 // On oublie le mot de passe refusé : jamais de nouvel essai automatique.
                 self.mdp.clear();
-                Err(tr("Mot de passe refusé par la Livebox (attention, elle peut se verrouiller après plusieurs échecs)", "Password rejected by the Livebox (careful, it can lock itself after several failures)").into())
+                Err(tr("Mot de passe refusé par la Livebox. Elle peut se verrouiller après plusieurs échecs", "Password rejected by the Livebox. It can lock after several failures").into())
             }
         }
     }

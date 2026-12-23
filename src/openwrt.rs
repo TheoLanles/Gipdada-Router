@@ -56,7 +56,7 @@ impl OpenWrt {
     fn modifier(&mut self, config: &str, etapes: Vec<(&str, Value)>) -> Res<()> {
         let en_attente = self.appel("uci", "changes", json!({}))?;
         if en_attente["changes"].as_object().is_some_and(|o| !o.is_empty()) {
-            return Err(tr("Des changements non appliqués existent déjà dans LuCI : applique-les ou annule-les d'abord", "There are already unapplied changes in LuCI: apply or revert them first").into());
+            return Err(tr("Changements en attente dans LuCI : applique-les ou annule-les d'abord", "Changes pending in LuCI: apply or revert them first").into());
         }
         for (methode, mut p) in etapes {
             p["config"] = json!(config);
@@ -72,7 +72,7 @@ impl OpenWrt {
             sleep(PAUSE);
             match self.appel("uci", "confirm", json!({})) { Ok(_) => return Ok(()), Err(e) => derniere = e }
         }
-        Err(f!("Changement non confirmé, OpenWrt va revenir en arrière tout seul ({derniere})" => "Change not confirmed, OpenWrt will roll back by itself ({derniere})"))
+        Err(f!("Changement non confirmé, OpenWrt revient à l'ancien réglage ({derniere})" => "Change not confirmed, OpenWrt is restoring the old setting ({derniere})"))
     }
 
     fn regler_radio(&mut self, radio: &str, valeurs: Value) -> Res<()> { self.modifier("wireless", vec![("set", json!({"section": radio, "values": valeurs}))]) }

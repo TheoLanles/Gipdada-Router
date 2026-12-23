@@ -102,11 +102,11 @@ impl UniFi {
         let detail = format!("{} {}", txt(&v["code"]), txt(&v["meta"]["msg"])).to_lowercase();
         if code == 499 || detail.contains("mfa") || detail.contains("2fa") {
             self.mdp.clear();
-            return Err(tr("Mot de passe refusé : ce compte demande une double vérification. Crée un compte administrateur local sur la console (accès local seulement), et utilise-le ici", "Password rejected: this account asks for two-factor authentication. Create a local administrator on the console (local access only), and use it here").into());
+            return Err(tr("Mot de passe refusé : ce compte demande une double vérification. Utilise un administrateur local, créé sur la console", "Password rejected: this account asks for two-factor authentication. Use a local administrator created on the console").into());
         }
         match code {
             200 => Ok(()),
-            429 => { self.mdp.clear(); Err(tr("La console UniFi refuse d'autres essais pour l'instant : attends quelques minutes", "The UniFi console refuses more attempts for now: wait a few minutes").into()) }
+            429 => { self.mdp.clear(); Err(tr("Trop d'essais : la console UniFi bloque les connexions, attends quelques minutes", "Too many attempts: the UniFi console blocks sign-ins, wait a few minutes").into()) }
             400 | 401 | 403 => { self.mdp.clear(); Err(f!("Mot de passe refusé pour l'utilisateur « {} »" => "Password rejected for user \"{}\"", self.nom)) }
             c => Err(f!("Console UniFi : erreur HTTP {c}" => "UniFi console: HTTP error {c}")),
         }

@@ -751,7 +751,7 @@ impl App {
         let m = dialogue("retrait", ctx).show(ctx, |ui| {
             ui.set_width(400.0);
             ui.heading(f!("Retirer « {} » ?" => "Remove \"{}\"?", f.c.nom));
-            ui.label(tr("L'app se déconnecte de ce routeur et efface ses identifiants enregistrés. Rien ne change sur le routeur lui-même.", "The app disconnects from this router and erases its saved credentials. Nothing changes on the router itself."));
+            ui.label(tr("L'app oublie ce routeur et ses identifiants. Le routeur n'est pas modifié.", "The app forgets this router and its credentials. The router is not changed."));
             ui.horizontal(|ui| { oui = ui.add(principal(tr("Retirer", "Remove"))).clicked(); non = ui.button(tr("Annuler", "Cancel")).clicked(); });
         });
         if oui { if let Some(i) = self.retrait.take() { self.retirer(i); } } else if non || m.should_close() { self.retrait = None; }
@@ -765,7 +765,7 @@ impl App {
                 ui.add_space(30.0);
                 ui.label(icone(ic::ROUTEUR, 44.0).color(accent()));
                 ui.label(titre(tr("Aucun routeur pour l'instant", "No router yet")));
-                ui.label(RichText::new(tr("L'app cherche les box et les bornes de ton réseau, tu choisis celles à ajouter.", "The app looks for the routers and access points on your network, and you choose which ones to add.")).weak());
+                ui.label(RichText::new(tr("Cherche les box et les bornes de ton réseau, puis choisis celles à ajouter.", "Find the routers and access points on your network, then choose which to add.")).weak());
                 ui.add_space(6.0);
                 if ui.add(principal(tr("Chercher mes routeurs", "Find my routers"))).clicked() { self.aller(Page::Decouverte); }
                 ui.add_space(30.0);
@@ -855,14 +855,14 @@ impl App {
                 self.recherche.lancer(move || c.request_repaint());
             });
         });
-        ui.label(RichText::new(tr("Les box et routeurs trouvés sur ton réseau. Aucun mot de passe n'est envoyé pendant la recherche.", "Routers found on your network. No password is sent during the search.")).weak());
+        ui.label(RichText::new(tr("Box et routeurs de ton réseau. La recherche n'envoie aucun mot de passe.", "Routers on your network. The search sends no password.")).weak());
         if self.recherche.encours() {
             ui.add(egui::ProgressBar::new(self.recherche.faits as f32 / self.recherche.total.max(1) as f32).desired_height(4.0).fill(accent()));
         }
         ui.add_space(2.0);
         let mut ajouter = None;
         let (mut vers, mut retirer) = (None, None);
-        let bouton_retirer = |ui: &mut egui::Ui| ui.button(tr("Retirer", "Remove")).on_hover_text(tr("L'app s'en déconnecte et efface ses identifiants, sans rien changer sur le routeur", "The app disconnects and erases its credentials, without changing anything on the router")).clicked();
+        let bouton_retirer = |ui: &mut egui::Ui| ui.button(tr("Retirer", "Remove")).on_hover_text(tr("Oublie ce routeur et ses identifiants, sans le modifier", "Forgets this router and its credentials, without changing it")).clicked();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if let Some(x) = &self.recherche.erreur { ui.colored_label(rouge(), x); }
             for t in &self.recherche.trouves {
@@ -871,7 +871,7 @@ impl App {
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| { ui.label(titre(&t.nom)); copiable(ui, RichText::new(&t.ip).weak(), &t.ip); });
-                        ui.label(RichText::new(&t.detail).weak());
+                        if !t.detail.is_empty() { ui.label(RichText::new(&t.detail).weak()); }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let deja = self.fiches.iter().enumerate().find(|(_, f)| f.c.ip == t.ip);
@@ -919,7 +919,7 @@ impl App {
                     if self.ajout_rx.is_some() { ui.spinner(); }
                 });
                 if let Some(x) = &self.ajout_erreur { ui.colored_label(rouge(), x); }
-                ui.label(RichText::new(tr("Réglables depuis l'app : Livebox, Freebox, box SFR, Bbox, FRITZ!Box, routeurs OpenWrt, Xiaomi (MiWiFi), ASUS, MikroTik et Ubiquiti UniFi. Pour les autres marques (TP-Link, Netgear…), les ports seulement, si l'UPnP du routeur est activé.", "Managed by the app: Livebox, Freebox, SFR Box, Bbox, FRITZ!Box, OpenWrt, Xiaomi (MiWiFi), ASUS, MikroTik and Ubiquiti UniFi routers. For other brands (TP-Link, Netgear…), ports only, if UPnP is enabled on the router.")).weak());
+                ui.label(RichText::new(tr("Compatibles : Livebox, Freebox, box SFR, Bbox, FRITZ!Box, OpenWrt, Xiaomi, ASUS, MikroTik et UniFi. Autres marques : ports seulement, avec l'UPnP activé.", "Supported: Livebox, Freebox, SFR Box, Bbox, FRITZ!Box, OpenWrt, Xiaomi, ASUS, MikroTik and UniFi. Other brands: ports only, with UPnP enabled.")).weak());
             });
             // Prises CPL, répéteurs… : vus par la box, mais sans page de réglage à piloter.
             let l: Vec<&Client> = self.clients().filter(|c| { let d = |k: &str| c.details.iter().find(|x| x.0 == k).map_or("", |x| x.1.as_str());
@@ -959,7 +959,7 @@ impl App {
                 });
             });
         });
-        ui.label(RichText::new(tr("Connexions, lectures, modifications et erreurs. Aucun mot de passe n'y est écrit.", "Connections, reads, changes and errors. No password is ever written here.")).weak());
+        ui.label(RichText::new(tr("Connexions, lectures, modifications et erreurs, sans aucun mot de passe.", "Connections, reads, changes and errors, without any password.")).weak());
         ui.horizontal(|ui| {
             ui.add(champ_texte(&mut self.filtre).hint_text(tr("Rechercher", "Search")).desired_width(240.0));
             if choix(ui, !self.problemes, true, tr("Tout", "All")).clicked() { self.problemes = false; }
@@ -1007,7 +1007,7 @@ impl App {
             maj::Suivi::Cherche => tr("Recherche d'une mise à jour…", "Checking for updates…").into(),
             maj::Suivi::AJour => f!("À jour, {}." => "Up to date, {}.", self.maj.pose.nom()),
             maj::Suivi::Telecharge(v, p) => f!("Téléchargement de la version {v} : {:.0} %" => "Downloading version {v}: {:.0}%", p * 100.0),
-            maj::Suivi::Prete(p) => if self.maj.pose.sans_accord() && self.reglages.maj { f!("Version {} prête : elle s'installera à la fermeture de l'app, ou tout de suite avec le bouton à gauche." => "Version {} ready: it will install when the app closes, or right now with the button on the left.", p.version) } else { f!("Version {} prête : le bouton est à gauche, au-dessus de Journal." => "Version {} ready: the button is on the left, above Log.", p.version) },
+            maj::Suivi::Prete(p) => if self.maj.pose.sans_accord() && self.reglages.maj { f!("Version {} prête. Installation à la fermeture, ou maintenant avec le bouton à gauche." => "Version {} ready. Installs on close, or now with the button on the left.", p.version) } else { f!("Version {} prête. Bouton d'installation à gauche, au-dessus de Journal." => "Version {} ready. Install button on the left, above Log.", p.version) },
             maj::Suivi::Echec(x) => f!("Mise à jour impossible : {x}." => "Update failed: {x}."),
         };
         let (encours, prete, mut chercher) = (self.maj.encours(), matches!(self.maj.etat, maj::Suivi::Prete(_)), false);
@@ -1032,16 +1032,16 @@ impl App {
                     if choix(ui, r.apparence == a, true, t).clicked() { r.apparence = a; }
                 }
             });
-            reglage(ui, tr("Fond de la fenêtre", "Window background"), tr("Mica et Mica Alt prennent la teinte du fond d'écran (Windows 11). Simple : couleur unie, sans transparence.", "Mica and Mica Alt take the tint of the wallpaper (Windows 11). Plain: solid colour, no transparency."), |ui| {
+            reglage(ui, tr("Fond de la fenêtre", "Window background"), tr("Mica : teinte du fond d'écran (Windows 11). Simple : couleur unie.", "Mica: wallpaper tint (Windows 11). Plain: solid colour."), |ui| {
                 for (f, t) in [(Fond::Simple, tr("Simple", "Plain")), (Fond::MicaAlt, "Mica Alt"), (Fond::Mica, "Mica")] {
                     if choix(ui, r.fond == f, true, t).clicked() { r.fond = f; }
                 }
             });
             ui.add_space(6.0);
             ui.label(titre(tr("Journal et données", "Log and data")));
-            reglage(ui, tr("Garder le journal", "Keep the log"), tr("Le retrouver au prochain lancement. Coupé, le journal enregistré sur le PC est effacé.", "Find it again next time. When off, the log saved on this PC is erased."), |ui| if bascule(ui, r.garder_journal, true) { r.garder_journal = !r.garder_journal; });
-            reglage(ui, tr("Garder les analyses", "Keep scans"), tr("Les retrouver au prochain lancement. Coupé, les analyses enregistrées sur le PC sont effacées.", "Find them again next time. When off, the scans saved on this PC are erased."), |ui| if bascule(ui, r.garder_analyses, true) { r.garder_analyses = !r.garder_analyses; });
-            reglage(ui, tr("Dossier de l'app", "App folder"), tr("Liste des routeurs, dernières lectures, analyses et journal. Les mots de passe sont à part, dans Windows.", "Router list, last reads, scans and log. Passwords are kept separately, in Windows."), |ui| if ui.button(tr("Ouvrir", "Open")).clicked() {
+            reglage(ui, tr("Garder le journal", "Keep the log"), tr("Gardé au prochain lancement. Désactiver efface le journal enregistré.", "Kept for next time. Turning this off erases the saved log."), |ui| if bascule(ui, r.garder_journal, true) { r.garder_journal = !r.garder_journal; });
+            reglage(ui, tr("Garder les analyses", "Keep scans"), tr("Gardées au prochain lancement. Désactiver efface les analyses enregistrées.", "Kept for next time. Turning this off erases the saved scans."), |ui| if bascule(ui, r.garder_analyses, true) { r.garder_analyses = !r.garder_analyses; });
+            reglage(ui, tr("Dossier de l'app", "App folder"), tr("Routeurs, dernières lectures, analyses et journal. Les mots de passe restent dans Windows.", "Routers, last reads, scans and log. Passwords stay in Windows."), |ui| if ui.button(tr("Ouvrir", "Open")).clicked() {
                 if let Some(d) = dossier() { let _ = std::fs::create_dir_all(&d); let _ = std::process::Command::new("explorer").arg(d).spawn(); }
             });
             ui.add_space(6.0);
@@ -1049,8 +1049,8 @@ impl App {
             reglage(ui, &format!("{NOM} {}", env!("CARGO_PKG_VERSION")), &etat_maj, |ui| {
                 if ui.add_enabled(maj::possible() && !encours && !prete, egui::Button::new(tr("Chercher une mise à jour", "Check for updates"))).clicked() { chercher = true; }
             });
-            if maj::possible() { reglage(ui, tr("Mises à jour automatiques", "Automatic updates"), if self.maj.pose.sans_accord() { tr("L'app télécharge la nouvelle version en arrière-plan, puis l'installe à sa fermeture.", "The app downloads the new version in the background, then installs it when it closes.") } else { tr("L'app télécharge la nouvelle version en arrière-plan. Un bouton l'installe : Windows demande ton accord.", "The app downloads the new version in the background. A button installs it: Windows asks for your approval.") }, |ui| if bascule(ui, r.maj, true) { r.maj = !r.maj; }); }
-            reglage(ui, "nmap", tr("Nécessaire seulement pour la page Analyser. Il n'est pas fourni avec l'app et n'a pas de lien avec elle : Nmap est une marque de Nmap Software LLC.", "Only needed for the Scan page. It is not shipped with the app nor affiliated with it: Nmap is a trademark of Nmap Software LLC."), |ui| {
+            if maj::possible() { reglage(ui, tr("Mises à jour automatiques", "Automatic updates"), if self.maj.pose.sans_accord() { tr("Téléchargement en arrière-plan, installation à la fermeture.", "Downloads in the background, installs on close.") } else { tr("Téléchargement en arrière-plan. L'installation demande l'accord de Windows.", "Downloads in the background. Installing needs Windows approval.") }, |ui| if bascule(ui, r.maj, true) { r.maj = !r.maj; }); }
+            reglage(ui, "nmap", tr("Pour la page Analyser seulement, à installer à part. Nmap est une marque de Nmap Software LLC, sans lien avec l'app.", "For the Scan page only, installed separately. Nmap is a trademark of Nmap Software LLC, not affiliated with this app."), |ui| {
                 ui.hyperlink_to("nmap.org", "https://nmap.org");
                 ui.label(RichText::new(if self.nmap { tr("installé", "installed") } else { tr("absent", "not found") }).weak());
             });
@@ -1101,7 +1101,7 @@ impl App {
             if ui.button(tr("C'est installé", "It's installed")).clicked() { self.nmap = nmap::trouver().is_some(); }
             return;
         }
-        ui.label(RichText::new(tr("Cherche les ports ouverts et devine ce qu'est l'appareil. Rien n'est modifié dessus.", "Looks for open ports and guesses what the device is. Nothing is changed on it.")).weak());
+        ui.label(RichText::new(tr("Trouve les ports ouverts et le type d'appareil, sans rien modifier.", "Finds open ports and the device type, without changing anything.")).weak());
         let mut lancer = None;
         ui.horizontal(|ui| {
             let champ = ui.add(champ_texte(&mut self.cible).hint_text(tr("Adresse IP ou nom", "IP address or name")).desired_width(240.0));
@@ -1111,7 +1111,7 @@ impl App {
             let b = ui.add_enabled(valide.is_ok(), egui::Button::new(tr("Analyser", "Scan")));
             if b.clicked() || (entree && valide.is_ok()) { lancer = Some(ip); }
             if let Err(x) = valide { b.on_disabled_hover_text(x); }
-            ui.checkbox(&mut self.complet, tr("Analyse complète", "Full scan")).on_hover_text(tr("Environ 1 200 ports au lieu de 70, et plus de détails. Compter 40 s ou plus.", "About 1,200 ports instead of 70, and more details. Takes 40 s or more."));
+            ui.checkbox(&mut self.complet, tr("Analyse complète", "Full scan")).on_hover_text(tr("1 200 ports au lieu de 70, plus de détails. 40 s ou plus.", "1,200 ports instead of 70, more details. 40 s or more."));
         });
         let q = self.cible.trim().to_lowercase();
         if !q.is_empty() && q.parse::<std::net::IpAddr>().is_err() {
@@ -1142,7 +1142,7 @@ impl App {
             if let Some(r) = self.analyses.resultats.first() { self.vue = r.ip.clone(); }
         }
         if self.analyses.resultats.is_empty() && self.analyses.encours.is_none() {
-            ui.label(tr("Aucune analyse pour l'instant. Le bouton « Analyser » est aussi à côté de chaque appareil dans les listes.", "No scan yet. The \"Scan\" button is also next to each device in the lists."));
+            ui.label(tr("Aucune analyse. Le bouton « Analyser » est aussi dans la liste des appareils.", "No scan yet. The \"Scan\" button is also in the device list."));
         }
         let nom = |s: &Self, r: &nmap::Resultat| s.connu(&r.ip).filter(|c| c.mac == r.mac).map_or(if r.nom.is_empty() { r.ip.clone() } else { r.nom.clone() }, |c| c.nom.clone());
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -1171,7 +1171,7 @@ impl App {
         });
         for i in &r.indices { ui.label(RichText::new(format!("- {i}")).weak()); }
         if r.repond && std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs()).saturating_sub(r.quand) < 900 && self.connu(&r.ip).is_some_and(|c| !c.actif && c.mac == r.mac) {
-            ui.colored_label(orange(), tr("La box le croit hors ligne, mais il répond : il est bien allumé. Elle perd de vue les appareils discrets, ou reliés à un autre routeur.", "The router thinks it is offline, but it answers: it is on. The router loses sight of quiet devices, or of those behind another router."));
+            ui.colored_label(orange(), tr("Hors ligne d'après la box, mais il répond : il est allumé.", "Offline according to the router, but it answers: it is on."));
         }
         egui::Grid::new("identite").num_columns(2).spacing([20.0, 7.0]).show(ui, |ui| {
             for (k, v) in [(tr("Fabricant", "Manufacturer"), &r.fabricant), (tr("Système", "System"), &r.systeme), (tr("Adresse MAC", "MAC address"), &r.mac)] {
@@ -1183,7 +1183,7 @@ impl App {
         });
         ui.add_space(6.0);
         if r.ports.is_empty() {
-            ui.label(if r.repond { tr("L'appareil répond, mais aucun des ports testés n'est ouvert.", "The device answers, but none of the tested ports is open.") } else { tr("Aucune réponse : l'appareil est éteint, en veille, ou son pare-feu ignore les demandes.", "No answer: the device is off, asleep, or its firewall ignores requests.") });
+            ui.label(if r.repond { tr("L'appareil répond, mais aucun des ports testés n'est ouvert.", "The device answers, but none of the tested ports is open.") } else { tr("Aucune réponse : appareil éteint, en veille ou protégé par un pare-feu.", "No answer: the device is off, asleep or behind a firewall.") });
         } else {
             ui.strong(f!("Ports ouverts ({})" => "Open ports ({})", r.ports.len()));
             let max = (ui.available_width() - 420.0).max(250.0);
@@ -1312,7 +1312,7 @@ impl App {
                 if ui.button(tr("Renommer…", "Rename…")).clicked() { self.ouvrir_renommer(&c); }
                 if gerer {
                     if k.oublier && !c.actif && reservee.is_none() && action(ui, libre, tr("Oublier", "Forget")).on_hover_text(tr("Retire cet appareil hors ligne de la liste de la box", "Removes this offline device from the router's list")).clicked() {
-                        self.demander(Action::Oublier(c.mac.clone()), f!("Faire oublier « {} » à la box ? Son nom sera perdu ; il reviendra dans la liste s'il se reconnecte." => "Make the router forget \"{}\"? Its name will be lost; it will come back to the list if it reconnects.", c.nom));
+                        self.demander(Action::Oublier(c.mac.clone()), f!("Faire oublier « {} » à la box ? Son nom sera perdu. Il reviendra s'il se reconnecte." => "Make the router forget \"{}\"? Its name will be lost. It comes back if it reconnects.", c.nom));
                     }
                     if k.blocage && action(ui, libre, if c.bloque { tr("Débloquer Internet", "Unblock Internet") } else { tr("Bloquer Internet", "Block Internet") }).clicked() { self.demander_blocage(&c); }
                     if action(ui, libre, tr("Réveiller (Wake-on-LAN)", "Wake up (Wake-on-LAN)")).clicked() { self.demander(Action::Reveiller(c.mac.clone()), f!("Envoyer un signal de réveil à « {} » ?" => "Send a wake-up signal to \"{}\"?", c.nom)); }
@@ -1390,8 +1390,8 @@ impl App {
     fn demander_blocage(&mut self, c: &Client) {
         // Sur une borne, le blocage coupe son Wi-Fi, pas Internet.
         if self.capacites().filtre {
-            let t = if c.bloque { f!("Laisser « {} » revenir sur ce Wi-Fi ? Le Wi-Fi de cette borne redémarre quelques secondes." => "Let \"{}\" back on this Wi-Fi? This access point's Wi-Fi restarts for a few seconds.", c.nom) }
-                else { f!("Interdire le Wi-Fi de cette borne à « {} » ({}) ? Il pourra encore passer par un autre Wi-Fi, ou revenir si son adresse MAC change (adresse privée des téléphones). Le Wi-Fi de cette borne redémarre quelques secondes." => "Ban \"{}\" ({}) from this access point's Wi-Fi? It can still use another Wi-Fi, or come back if its MAC address changes (private address on phones). This access point's Wi-Fi restarts for a few seconds.", c.nom, c.mac) };
+            let t = if c.bloque { f!("Laisser « {} » revenir sur ce Wi-Fi ? Il sera coupé quelques secondes pour tous." => "Let \"{}\" back on this Wi-Fi? It will drop for everyone for a few seconds.", c.nom) }
+                else { f!("Interdire ce Wi-Fi à « {} » ({}) ? Il pourra utiliser un autre Wi-Fi, ou revenir si son adresse MAC change. Ce Wi-Fi sera coupé quelques secondes pour tous." => "Ban \"{}\" ({}) from this Wi-Fi? It can use another Wi-Fi, or come back if its MAC address changes. This Wi-Fi will drop for everyone for a few seconds.", c.nom, c.mac) };
             self.demander(Action::Bloquer(c.mac.clone(), !c.bloque), t);
         }
         else if c.bloque { self.demander(Action::Bloquer(c.mac.clone(), false), f!("Rendre l'accès Internet à « {} » ?" => "Give Internet access back to \"{}\"?", c.nom)); }
@@ -1433,7 +1433,7 @@ impl App {
             if p.sans_upnp { ui.label(tr("Pas installé sur ce routeur (paquet miniupnpd).", "Not installed on this router (miniupnpd package).")); return; }
             ui.label(tr("Les appareils peuvent ouvrir des ports tout seuls", "Devices can open ports by themselves"));
             if bascule(ui, p.upnp, libre) {
-                self.demander(Action::Upnp(!p.upnp), if p.upnp { tr("Désactiver l'UPnP ? Les appareils ne pourront plus ouvrir de ports tout seuls : consoles, Sunshine et caméras peuvent ne plus marcher depuis l'extérieur.", "Disable UPnP? Devices will no longer open ports by themselves: consoles, Sunshine and cameras may stop working from outside.") } else { tr("Activer l'UPnP ? Les appareils pourront ouvrir des ports tout seuls.", "Enable UPnP? Devices will be able to open ports by themselves.") });
+                self.demander(Action::Upnp(!p.upnp), if p.upnp { tr("Désactiver l'UPnP ? Les consoles, caméras et accès à distance peuvent ne plus marcher depuis l'extérieur.", "Disable UPnP? Consoles, cameras and remote access may stop working from outside.") } else { tr("Activer l'UPnP ? Les appareils pourront ouvrir des ports tout seuls.", "Enable UPnP? Devices will be able to open ports by themselves.") });
             }
         });
         }
@@ -1450,7 +1450,7 @@ impl App {
                 ui.add(champ_texte(&mut self.dmz).hint_text("192.168.1.x").desired_width(130.0));
                 let ip = self.dmz.trim().to_string();
                 if ui.add_enabled(libre && ip_voisine(&ip, &self.boite_ip()), egui::Button::new(tr("Mettre en DMZ…", "Put in DMZ…"))).clicked() {
-                    self.demander(Action::Dmz(Some(ip.clone())), f!("Exposer {ip} à tout Internet ? Tous ses ports seront accessibles, c'est risqué : une simple redirection de port suffit presque toujours." => "Expose {ip} to the whole Internet? All its ports will be reachable, which is risky: a simple port forward is almost always enough."));
+                    self.demander(Action::Dmz(Some(ip.clone())), f!("Exposer {ip} à tout Internet ? C'est risqué : tous ses ports seront accessibles. Une redirection de port suffit presque toujours." => "Expose {ip} to the whole Internet? This is risky: all its ports will be reachable. A port forward is almost always enough."));
                 }
             }
         });
@@ -1529,12 +1529,12 @@ impl App {
             ui.label(titre(tr("Connexion", "Sign in")));
             match f.c.genre.as_str() {
                 "upnp" => {
-                    ui.label(tr("Pas de mot de passe : l'app passe par l'UPnP du routeur, qui doit être activé dessus.", "No password: the app uses the router's UPnP, which must be enabled on it."));
+                    ui.label(tr("Sans mot de passe, par l'UPnP. Active-le sur le routeur.", "No password, through UPnP. Enable it on the router."));
                     ui.horizontal(|ui| { if ui.add_enabled(!f.occupe, principal(tr("Réessayer", "Try again"))).clicked() { f.connecter(); } if f.occupe { ui.spinner(); } });
                     return;
                 }
                 "freebox" => {
-                    ui.label(tr("Pas de mot de passe : la Freebox affiche une demande sur son écran, accepte-la dans les 2 minutes.", "No password: the Freebox shows a request on its screen, accept it within 2 minutes."));
+                    ui.label(tr("Sans mot de passe : accepte la demande sur l'écran de la Freebox dans les 2 minutes.", "No password: accept the request on the Freebox screen within 2 minutes."));
                     ui.checkbox(&mut f.retenir, tr("Retenir l'autorisation (Gestionnaire d'identification Windows)", "Remember the authorisation (Windows Credential Manager)"));
                     ui.horizontal(|ui| {
                         if ui.add_enabled(!f.occupe, principal(if f.mdp.is_empty() { tr("Demander l'accès", "Request access") } else { tr("Réessayer", "Try again") })).clicked() { f.connecter(); }
@@ -1588,8 +1588,8 @@ impl App {
         ui.add_space(20.0);
         if self.capacites().local && action(ui, self.fiches[self.courant()].repos(), RichText::new(tr("Redémarrer…", "Restart…")).color(rouge())).clicked() {
             self.demander(Action::Redemarrer, if est_box(&self.fiches[self.courant()].c.genre) {
-                tr("Redémarre la box : Internet, le Wi-Fi, la télé ET LE TÉLÉPHONE seront coupés quelques minutes. Vérifie que personne n'est en appel.", "Restarts the router: Internet, Wi-Fi, TV AND THE TELEPHONE will be down for a few minutes. Make sure nobody is on a call.")
-            } else if self.sur_principal() { tr("Redémarre ce routeur : Internet et le Wi-Fi seront coupés une à deux minutes.", "Restarts this router: Internet and Wi-Fi will be down for one or two minutes.") } else { tr("Redémarre cette borne : son Wi-Fi sera coupé une à deux minutes.", "Restarts this access point: its Wi-Fi will be down for one or two minutes.") });
+                tr("Redémarrer la box ? Internet, le Wi-Fi, la télé et le téléphone seront coupés quelques minutes. Vérifie que personne n'est en appel.", "Restart the router? Internet, Wi-Fi, TV and the telephone will be down for a few minutes. Make sure nobody is on a call.")
+            } else if self.sur_principal() { tr("Redémarrer ce routeur ? Internet et le Wi-Fi seront coupés une à deux minutes.", "Restart this router? Internet and Wi-Fi will be down for one or two minutes.") } else { tr("Redémarrer cette borne ? Son Wi-Fi sera coupé une à deux minutes.", "Restart this access point? Its Wi-Fi will be down for one or two minutes.") });
         }
     }
 
@@ -1609,7 +1609,7 @@ impl App {
     fn cartographie(&mut self, ui: &mut egui::Ui, seul: Option<usize>) {
         if seul.is_none() {
             ui.heading(tr("Cartographie", "Network map"));
-            ui.label(RichText::new(tr("Qui est relié à quel routeur, d'après ce que chacun voit. Clique sur un appareil pour ses détails.", "Who is connected to which router, from what each one sees. Click a device for its details.")).weak());
+            ui.label(RichText::new(tr("Qui est relié à quel routeur. Clique sur un appareil pour ses détails.", "Who is connected to which router. Click a device for its details.")).weak());
         }
         if self.fiches.is_empty() {
             ui.add_space(8.0);
@@ -1684,7 +1684,7 @@ impl App {
                     if ui.small_button(tr("Détails", "Details")).clicked() { self.detail = Some((c.clone(), c.ip.clone())); }
                     if ui.small_button(tr("Renommer", "Rename")).clicked() { self.ouvrir_renommer(c); }
                     if k.ejecter && c.actif && c.lien.starts_with("Wi-Fi") && ui.add_enabled(libre, egui::Button::new(tr("Éjecter", "Kick")).small()).on_hover_text(tr("Le coupe du Wi-Fi ; il peut revenir au bout d'une minute", "Cuts it off the Wi-Fi; it can come back after a minute")).clicked() {
-                        self.demander(Action::Ejecter(c.mac.clone()), f!("Couper « {} » du Wi-Fi de ce routeur ? Il pourra revenir au bout d'une minute, ou passer tout de suite sur un autre Wi-Fi." => "Cut \"{}\" off this router's Wi-Fi? It can come back after a minute, or move to another Wi-Fi right away.", c.nom));
+                        self.demander(Action::Ejecter(c.mac.clone()), f!("Couper « {} » de ce Wi-Fi ? Il pourra revenir au bout d'une minute." => "Cut \"{}\" off this Wi-Fi? It can come back after a minute.", c.nom));
                     }
                     if gerer && ui.add_enabled(libre, egui::Button::new(if c.bloque { RichText::new(tr("Débloquer", "Unblock")).color(vert()) } else { RichText::new(tr("Bloquer", "Block")) }).small()).clicked() { self.demander_blocage(c); }
                 });
@@ -1700,7 +1700,7 @@ impl App {
             if let Some(on) = e.wifi {
                 ui.label(tr("Wi-Fi de la box", "Router Wi-Fi"));
                 if bascule(ui, on, libre) {
-                    self.demander(Action::Wifi(!on), if on { tr("Éteindre tout le Wi-Fi de la box ? Volets, clim, caméras et téléphones reliés à elle perdront la connexion.", "Turn off all of the router's Wi-Fi? Cameras, phones and connected objects using it will lose their connection.") } else { tr("Allumer le Wi-Fi de la box ?", "Turn on the router's Wi-Fi?") });
+                    self.demander(Action::Wifi(!on), if on { tr("Éteindre tout le Wi-Fi de la box ? Tous les appareils en Wi-Fi seront coupés, caméras et alarmes comprises.", "Turn off all of the router's Wi-Fi? Every Wi-Fi device will be cut off, including cameras and alarms.") } else { tr("Allumer le Wi-Fi de la box ?", "Turn on the router's Wi-Fi?") });
                 }
                 ui.end_row();
             }
@@ -1723,7 +1723,7 @@ impl App {
                     if k.reseau || k.cacher { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if k.reseau && !r.ssid.is_empty() && action(ui, libre, tr("Nom et mot de passe…", "Name and password…")).clicked() { self.ouvrir_reseau(r, e); }
                         if k.cacher && !r.ssid.is_empty() && action(ui, libre, if r.cachee { tr("Rendre visible", "Make visible") } else { tr("Cacher le nom", "Hide the name") }).clicked() {
-                            self.demander(Action::Cacher(r.id.clone(), !r.cachee), if r.cachee { tr("Afficher de nouveau ce Wi-Fi dans la liste des réseaux ?", "Show this Wi-Fi again in the list of networks?") } else { tr("Cacher le nom de ce Wi-Fi ? Il faudra le taper à la main sur chaque nouvel appareil, et certains objets connectés ne le trouveront plus. Cela ne le protège pas mieux.", "Hide this Wi-Fi's name? It will have to be typed by hand on each new device, and some connected objects will no longer find it. It does not make it safer.") });
+                            self.demander(Action::Cacher(r.id.clone(), !r.cachee), if r.cachee { tr("Afficher de nouveau ce Wi-Fi dans la liste des réseaux ?", "Show this Wi-Fi again in the list of networks?") } else { tr("Cacher le nom de ce Wi-Fi ? Il faudra le taper sur chaque nouvel appareil, et certains objets connectés ne le trouveront plus. La sécurité reste la même.", "Hide this Wi-Fi's name? It must be typed on each new device, and some connected objects will no longer find it. Security stays the same.") });
                         }
                     }); return; }
                 });
@@ -1748,7 +1748,7 @@ impl App {
                     }
                     self.puissance_et_largeur(ui, r, libre);
                     if k.radio && bascule(ui, r.active, libre) {
-                        self.demander(Action::Radio(r.id.clone(), !r.active), f!("{} le Wi-Fi {} ?{}" => "{} the {} Wi-Fi?{}", if r.active { tr("Éteindre", "Turn off") } else { tr("Allumer", "Turn on") }, r.bande, if r.active { tr(" Les appareils de cette bande perdront la connexion ; ceux qui connaissent aussi l'autre bande y passeront.", " Devices on this band will lose their connection; those that also know the other band will move to it.") } else { "" }));
+                        self.demander(Action::Radio(r.id.clone(), !r.active), f!("{} le Wi-Fi {} ?{}" => "{} the {} Wi-Fi?{}", if r.active { tr("Éteindre", "Turn off") } else { tr("Allumer", "Turn on") }, r.bande, if r.active { tr(" Ses appareils seront coupés, sauf ceux qui peuvent passer sur une autre bande.", " Its devices will be cut off, except those that can move to another band.") } else { "" }));
                     }
                 }));
             });
@@ -1765,7 +1765,7 @@ impl App {
         }
         if l.is_empty() && e.radios.iter().any(|r| r.active && !r.ssid.is_empty()) {
             let f = &self.fiches[self.courant()];
-            ui.label(RichText::new(if f.lu.is_none() { tr("QR code du Wi-Fi : disponible après la première lecture.", "Wi-Fi QR code: available after the first read.") } else { tr("Ce routeur ne donne pas le mot de passe de son Wi-Fi : pas de QR code possible.", "This router does not give out its Wi-Fi password: no QR code possible.") }).weak());
+            ui.label(RichText::new(if f.lu.is_none() { tr("QR code du Wi-Fi : disponible après la première lecture.", "Wi-Fi QR code: available after the first read.") } else { tr("QR code indisponible : ce routeur ne donne pas le mot de passe du Wi-Fi.", "No QR code: this router does not give out its Wi-Fi password.") }).weak());
         }
         for (r, cle, bandes) in l {
             let contenu = partage::contenu(&r.ssid, cle, r.cachee);
@@ -1810,7 +1810,7 @@ impl App {
                     }
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
-                        ui.label(tr("Avec l'appareil photo d'un téléphone, vise ce code : il propose de rejoindre le Wi-Fi.", "Point a phone's camera at this code: it offers to join the Wi-Fi."));
+                        ui.label(tr("Vise ce code avec l'appareil photo d'un téléphone pour rejoindre le Wi-Fi.", "Point a phone's camera at this code to join the Wi-Fi."));
                         ui.add_space(6.0);
                         if cle.is_empty() { ui.label(tr("Réseau ouvert, sans mot de passe.", "Open network, no password.")); } else {
                             ui.label(RichText::new(tr("Mot de passe", "Password")).weak());
@@ -1831,7 +1831,7 @@ impl App {
     }
 
     fn ports(&mut self, ui: &mut egui::Ui, e: &Etat) {
-        ui.label(RichText::new(tr("Ports ouverts depuis Internet. « upnp » : ouvert tout seul par un appareil, qui peut le rouvrir.", "Ports open from the Internet. \"upnp\": opened by a device on its own, which may open it again.")).weak());
+        ui.label(RichText::new(tr("Ports ouverts depuis Internet. « upnp » : ouvert par un appareil, qui peut le rouvrir.", "Ports open from the Internet. \"upnp\": opened by a device, which may open it again.")).weak());
         let f = &self.fiches[self.courant()];
         let libre = f.libre();
         // Règles pas encore lues : on ne pourrait pas détecter un conflit de port.
@@ -2015,7 +2015,7 @@ impl eframe::App for App {
                     // Une modification en attente d'envoi serait perdue.
                     let libre = self.fiches.iter().all(|f| f.attente.is_empty());
                     let t = if self.maj.pose == maj::Pose::Portable { tr("Lancer l'installation", "Start the installation") } else { tr("Redémarrer l'application", "Restart the application") };
-                    if bouton_maj(ui, &f!("Mise à jour {v}" => "Update {v}"), t, maj::grosse(v), libre).on_hover_text(f!("Mise à jour {v} prête : l'application se ferme, l'installe et se rouvre. Tes routeurs, réglages et mots de passe sont gardés." => "Update {v} ready: the application closes, installs it and reopens. Your routers, settings and passwords are kept.")).on_disabled_hover_text(tr("Une modification est en cours d'envoi", "A change is being sent")).clicked() {
+                    if bouton_maj(ui, &f!("Mise à jour {v}" => "Update {v}"), t, maj::grosse(v), libre).on_hover_text(f!("Installe la version {v} : l'app se ferme puis se rouvre. Tes routeurs, réglages et mots de passe sont gardés." => "Installs version {v}: the app closes, then reopens. Your routers, settings and passwords are kept.")).on_disabled_hover_text(tr("Une modification est en cours d'envoi", "A change is being sent")).clicked() {
                         match self.maj.installer(false) {
                             Ok(()) => { noter(Niveau::Info, "App", f!("Installation de la version {v}" => "Installing version {v}")); ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close); }
                             Err(x) => { noter(Niveau::Erreur, "App", f!("Mise à jour : {x}" => "Update: {x}")); self.aller(Page::Journal); }

@@ -52,7 +52,7 @@ impl Freebox {
             if self.session.is_empty() { self.ouvrir()?; }
             match self.demande(verbe, chemin, corps.as_ref()) {
                 Err((c, _)) if c == "auth_required" && essai == 0 => self.session.clear(),
-                Err((c, _)) if c == "insufficient_rights" => return Err(tr("L'app n'a pas le droit de modifier : dans Freebox OS, Paramètres, Gestion des accès, Applications, coche « Modification des réglages de la Freebox »", "The app is not allowed to make changes: in Freebox OS, Paramètres, Gestion des accès, Applications, tick \"Modification des réglages de la Freebox\"").into()),
+                Err((c, _)) if c == "insufficient_rights" => return Err(tr("Modification non autorisée : dans Freebox OS, Paramètres, Gestion des accès, Applications, coche « Modification des réglages de la Freebox »", "Changes not allowed: in Freebox OS, Paramètres, Gestion des accès, Applications, tick \"Modification des réglages de la Freebox\"").into()),
                 r => return r.map_err(|e| e.1),
             }
         }

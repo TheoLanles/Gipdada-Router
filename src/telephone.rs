@@ -21,7 +21,7 @@ fn sens(a: &Appel) -> (&'static str, Color32) {
 
 impl App {
     pub fn page_telephone(&mut self, ui: &mut egui::Ui, t: &Telephone) {
-        ui.label(RichText::new(tr("Lecture seule : l'application ne peut ni appeler, ni faire sonner, ni effacer un appel. La liste n'est pas enregistrée sur ce PC.", "Read-only: the application cannot call, ring or delete a call. The list is not saved on this PC.")).weak());
+        ui.label(RichText::new(tr("Lecture seule. La liste des appels n'est pas enregistrée sur ce PC.", "Read-only. The call list is not saved on this PC.")).weak());
         if !t.lignes.is_empty() {
             carte(ui, |ui| egui::Grid::new("lignes").num_columns(3).spacing([28.0, 5.0]).show(ui, |ui| for l in &t.lignes {
                 ui.horizontal(|ui| { point(ui, if l.marche { vert() } else { encre(160) }); ui.label(champ(&l.nom)); });

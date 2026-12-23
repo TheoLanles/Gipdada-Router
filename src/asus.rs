@@ -55,7 +55,7 @@ impl Asus {
         match nombre(&v["error_status"]) {
             Some(3) => { self.mdp.clear(); Err(f!("Mot de passe refusé pour l'utilisateur « {} »" => "Password rejected for user \"{}\"", self.nom)) }
             Some(7) => { self.mdp.clear(); Err(tr("Trop d'essais : le routeur bloque les connexions quelques minutes", "Too many attempts: the router blocks sign-ins for a few minutes").into()) }
-            Some(9) => Err(tr("Quelqu'un d'autre est connecté à la page du routeur : ferme-la, puis réessaie", "Someone else is signed in to the router's page: close it, then try again").into()),
+            Some(9) => Err(tr("La page du routeur est ouverte ailleurs : ferme-la, puis réessaie", "The router's page is open elsewhere: close it, then try again").into()),
             Some(10) => Err(tr("Le routeur demande de recopier une image : connecte-toi une fois sur sa page web, puis réessaie", "The router asks for a captcha: sign in once on its web page, then try again").into()),
             c => Err(f!("Connexion refusée par le routeur (code {})" => "Sign-in refused by the router (code {})", c.unwrap_or(0))),
         }
@@ -129,7 +129,7 @@ impl Asus {
         let v = self.nvram(&L)?;
         let mut l = L.map(|k| { let t = clair(&v[k]); if t.is_empty() { vec![] } else { t.split('>').map(String::from).collect::<Vec<_>>() } });
         let n = l[0].len();
-        if l.iter().any(|x| x.len() != n) { return Err(tr("Le contrôle parental du routeur est dans un état que l'app ne sait pas modifier : passe par sa page web", "The router's parental control is in a state the app cannot change: use its web page").into()); }
+        if l.iter().any(|x| x.len() != n) { return Err(tr("Contrôle parental à modifier sur la page web du routeur", "Change this parental control on the router's web page").into()); }
         match (l[0].iter().position(|m| m.eq_ignore_ascii_case(mac)), oui) {
             (Some(i), _) if l[1][i] == "1" => return Err(tr("Cet appareil a déjà des horaires de contrôle parental : change-les sur la page du routeur", "This device already has a parental control schedule: change it on the router's page").into()),
             (Some(i), true) => l[1][i] = "2".into(),

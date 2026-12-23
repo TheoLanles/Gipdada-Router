@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Textes de l'application raccourcis et clarifiés, en français et en anglais.
+
 ## 0.6.8
 
 - Ubiquiti, contribution de [TheoLanles](https://github.com/TheoLanles) ([#3](https://github.com/stevSTANY/Gipdada-Router/pull/3)) : UniFi OS Server, installé sur un PC ou un serveur (port 11443), est reconnu. La recherche trouve aussi un contrôleur sans page sur le port 80. La connexion avec un compte n'a pas encore été essayée sur ce serveur.

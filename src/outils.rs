@@ -49,8 +49,8 @@ impl App {
             ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt((&r.id, puissance)).selected_text(clair(actuel)).show_ui(ui, |ui| for x in l { ui.selectable_value(&mut v, x.clone(), clair(x)); }));
             if v != *actuel {
                 let t = clair(&v);
-                if puissance { self.demander(Action::Puissance(r.id.clone(), v), f!("Régler la puissance du Wi-Fi {} sur « {t} » ? Moins de puissance réduit la portée. Les appareils de cette bande peuvent être coupés quelques instants." => "Set the {} Wi-Fi power to \"{t}\"? Less power means less range. Devices on this band may be cut off for a moment.", r.bande)); }
-                else { self.demander(Action::Largeur(r.id.clone(), v), f!("Régler la largeur du Wi-Fi {} sur « {t} » ? Plus large va plus vite de près mais capte plus d'interférences. Les appareils de cette bande seront coupés quelques instants." => "Set the {} Wi-Fi width to \"{t}\"? Wider is faster up close but picks up more interference. Devices on this band will be cut off for a moment.", r.bande)); }
+                if puissance { self.demander(Action::Puissance(r.id.clone(), v), f!("Régler la puissance du Wi-Fi {} sur « {t} » ? Moins de puissance réduit la portée. Courte coupure possible." => "Set the {} Wi-Fi power to \"{t}\"? Less power means less range. It may drop briefly.", r.bande)); }
+                else { self.demander(Action::Largeur(r.id.clone(), v), f!("Régler la largeur du Wi-Fi {} sur « {t} » ? Plus large : plus rapide de près, mais plus d'interférences. Courte coupure." => "Set the {} Wi-Fi width to \"{t}\"? Wider is faster up close, with more interference. It will drop briefly.", r.bande)); }
             }
         }
     }
@@ -103,7 +103,7 @@ impl App {
                     ui.end_row();
                 }
             });
-            ui.label(faible(tr("Vu du routeur : ce qu'il reçoit et envoie par chaque port. Les totaux sont ses propres compteurs, qui repartent parfois de zéro.", "From the router's side: what it receives and sends through each port. Totals are its own counters, which sometimes start again from zero.")));
+            ui.label(faible(tr("Trafic vu du routeur, port par port. Les totaux repartent parfois de zéro.", "Traffic as seen by the router, port by port. Totals sometimes restart from zero.")));
         });
     }
 
@@ -114,7 +114,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(titre(tr("Réseaux Wi-Fi voisins", "Nearby Wi-Fi networks")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if action(ui, libre, tr("Chercher…", "Search…")).clicked() {
-                    self.demander(Action::Voisins, tr("Chercher les réseaux Wi-Fi autour du routeur ? Pendant quelques secondes, le Wi-Fi peut ralentir ou se couper brièvement.", "Look for Wi-Fi networks around the router? For a few seconds, the Wi-Fi may slow down or briefly cut out."));
+                    self.demander(Action::Voisins, tr("Chercher les réseaux Wi-Fi voisins ? Le Wi-Fi peut ralentir ou se couper quelques secondes.", "Look for nearby Wi-Fi networks? The Wi-Fi may slow down or drop for a few seconds."));
                 });
             });
             if e.voisins.is_empty() { ui.label(RichText::new(tr("Pour voir quels canaux sont déjà pris autour de toi.", "To see which channels are already used around you.")).weak()); return; }
@@ -169,14 +169,14 @@ impl App {
                 }); }
                 if k.reconnecter { ui.horizontal(|ui| {
                     ui.label(tr("Connexion Internet", "Internet connection"));
-                    if action(ui, libre, tr("Couper et relancer…", "Drop and restart…")).clicked() { self.demander(Action::Reconnecter, tr("Couper puis relancer la connexion Internet ? Toute la maison sera sans Internet quelques secondes à une minute.", "Drop then restart the Internet connection? The whole home will be without Internet for a few seconds to a minute.")); }
+                    if action(ui, libre, tr("Couper et relancer…", "Drop and restart…")).clicked() { self.demander(Action::Reconnecter, tr("Relancer la connexion Internet ? Toute la maison sera coupée jusqu'à une minute.", "Restart the Internet connection? The whole home will be offline for up to a minute.")); }
                 }); }
             });
         }
         if !e.services.is_empty() {
             carte(ui, |ui| {
                 ui.label(titre("Services"));
-                ui.label(RichText::new(tr("Programmes du routeur. Ceux dont il a besoin pour fonctionner ne sont pas montrés.", "Programs on the router. Those it needs in order to work are not shown.")).weak());
+                ui.label(RichText::new(tr("Programmes du routeur, sauf ceux indispensables à son fonctionnement.", "Programs on the router, except those it needs to work.")).weak());
                 for s in &e.services {
                     ui.horizontal(|ui| {
                         point(ui, if s.marche { vert() } else { encre(160) });
