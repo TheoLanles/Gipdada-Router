@@ -52,49 +52,49 @@ Les captures ci-dessous présentent un réseau fictif.
 
 ✅ oui · ❌ non · ➖ sans objet
 
-|  | Livebox | Bbox | Freebox | Box SFR | OpenWrt, routeur principal | OpenWrt, point d'accès | Ubiquiti UniFi | ASUS | Xiaomi MiWiFi | FRITZ!Box | MikroTik | Autres, par UPnP |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| État et informations | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
-| Appareils connectés, carte | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Renommer un appareil sur le routeur ³ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Bloquer Internet pour un appareil | ✅ | ❌ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | Wi-Fi seulement | ✅ | ✅ | ❌ |
-| Réveil à distance (Wake-on-LAN) | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ❌ |
-| Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
-| Wi-Fi invité | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Sécurité du Wi-Fi (WPA2, WPA3) | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Associer un appareil par WPS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Horaires du Wi-Fi | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Durée du Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Puissance et largeur du Wi-Fi | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Réseaux Wi-Fi voisins | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Éjecter un appareil du Wi-Fi | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| QR code et mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
-| Ouvrir et fermer des ports | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ✅ |
-| Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| Modifier un port déjà ouvert | ✅ ¹¹ | ✅ ¹¹ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ ¹¹ | ✅ ¹¹ ⁶ | ✅ ¹¹ | ✅ | ✅ ¹¹ |
-| Ouvertures IPv6 | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Niveau du pare-feu | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Réponse au ping, DMZ | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ✅ | DMZ ⁶ | ❌ | ✅ | ❌ |
-| Activer ou couper l'UPnP | ✅ | ✅ | ✅ | ❌ | ✅ ⁵ | ➖ | ❌ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ |
-| Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ |
-| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ❌ | ✅ ⁶ | ❌ | ❌ | ❌ |
-| DynDNS | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Sauvegarde, historique des redémarrages | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Normes Wi-Fi acceptées | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ✅ | ✅ | ❌ |
-| Ports Ethernet : vitesse, débit en direct | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | branché ou non | ✅ ⁸ | ✅ | ❌ |
-| Journal des appels (lecture seule) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Nom du routeur | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Mise à jour du routeur : recherche, installation | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Sauvegarde des réglages sur le PC | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Décodeurs TV : liaison, signal, état | ✅ | ✅ ¹⁰ | ✅ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Répéteurs Wi-Fi et leurs appareils | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Services, journal du routeur, fuseau horaire | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | fuseau horaire | ❌ | ❌ | ❌ |
-| Voyants | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Testé sur un appareil réel** | Livebox 5 | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | lecture seulement |
+|  | Livebox | Bbox | Freebox | Box SFR | OpenWrt, routeur principal | OpenWrt, point d'accès | Ubiquiti UniFi | ASUS | Xiaomi MiWiFi | FRITZ!Box | MikroTik | Autres, par UPnP | Switchs gérés, par SNMP |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| État et informations | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ | ✅ |
+| Appareils connectés, carte | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
+| Renommer un appareil sur le routeur ³ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Bloquer Internet pour un appareil | ✅ | ❌ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | Wi-Fi seulement | ✅ | ✅ | ❌ | ❌ |
+| Réveil à distance (Wake-on-LAN) | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ❌ | ❌ |
+| Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ | ➖ |
+| Wi-Fi invité | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ➖ |
+| Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
+| Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
+| Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
+| Sécurité du Wi-Fi (WPA2, WPA3) | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Associer un appareil par WPS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Horaires du Wi-Fi | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Durée du Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Puissance et largeur du Wi-Fi | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
+| Réseaux Wi-Fi voisins | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Éjecter un appareil du Wi-Fi | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| QR code et mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ➖ |
+| Ouvrir et fermer des ports | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ✅ | ➖ |
+| Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ➖ |
+| Modifier un port déjà ouvert | ✅ ¹¹ | ✅ ¹¹ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ ¹¹ | ✅ ¹¹ ⁶ | ✅ ¹¹ | ✅ | ✅ ¹¹ | ➖ |
+| Ouvertures IPv6 | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Niveau du pare-feu | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Réponse au ping, DMZ | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ✅ | DMZ ⁶ | ❌ | ✅ | ❌ | ➖ |
+| Activer ou couper l'UPnP | ✅ | ✅ | ✅ | ❌ | ✅ ⁵ | ➖ | ❌ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |
+| Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |
+| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ❌ | ✅ ⁶ | ❌ | ❌ | ❌ | ➖ |
+| DynDNS | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Sauvegarde, historique des redémarrages | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Normes Wi-Fi acceptées | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ✅ | ✅ | ❌ | ➖ |
+| Ports Ethernet : vitesse, débit en direct | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | branché ou non | ✅ ⁸ | ✅ | ❌ | ✅ |
+| Journal des appels (lecture seule) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Nom du routeur | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Mise à jour du routeur : recherche, installation | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Sauvegarde des réglages sur le PC | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Décodeurs TV : liaison, signal, état | ✅ | ✅ ¹⁰ | ✅ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Répéteurs Wi-Fi et leurs appareils | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
+| Services, journal du routeur, fuseau horaire | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | fuseau horaire | ❌ | ❌ | ❌ | ❌ |
+| Voyants | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| **Testé sur un appareil réel** | Livebox 5 | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | lecture seulement | Switch 3Com |
 
 1. État de la connexion et adresse IP publique seulement.
 2. Appareils en Wi-Fi sur ce routeur seulement.
