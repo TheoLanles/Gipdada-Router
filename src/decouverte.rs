@@ -55,7 +55,7 @@ impl Recherche {
             let _ = upnp.join();
             // Le routeur du réseau est toujours montré, même d'une marque inconnue. Un pilote déjà trouvé pour lui reste en place.
             if let Some(ip) = crate::reseau::passerelle() {
-                let _ = tx.send(Evt::Trouve(Trouve { ip: ip.to_string(), genre: None, nom: tr("Ta box ou ton routeur", "Your router").into(), detail: tr("Marque non reconnue. Active son UPnP, puis cherche à nouveau : l'app pourra gérer ses ports.", "Brand not recognised. Enable its UPnP, then search again: the app will be able to manage its ports.").into() }));
+                let _ = tx.send(Evt::Trouve(Trouve { ip: ip.to_string(), genre: None, nom: tr("Ta box ou ton routeur", "Your router").into(), detail: tr("Marque non reconnue. Active son UPnP pour gérer ses ports.", "Brand not recognised. Enable its UPnP to manage its ports.").into() }));
             }
             let _ = tx.send(Evt::Fini);
             reveiller();
@@ -95,8 +95,8 @@ pub fn verifier(ip: &str) -> Res<Trouve> {
     }
     match vu {
         Some(t) if t.genre.is_some() => Ok(t),
-        Some(t) => Err(f!("{} trouvé, mais l'app ne sait pas encore le régler (si tu actives son UPnP, elle pourra gérer ses ports)" => "{} found, but the app cannot manage it yet (if you enable its UPnP, it can manage its ports)", t.nom)),
-        None if https_seulement(ip) => Err(tr("Cette page ne répond qu'en HTTPS, que l'app ne sait pas encore lire. Sous OpenWrt, décoche « Rediriger vers HTTPS » dans LuCI (Système, Administration, Accès HTTP(S))", "This page only answers over HTTPS, which the app cannot read yet. On OpenWrt, untick \"Redirect to HTTPS\" in LuCI (System, Administration, HTTP(S) Access)").into()),
+        Some(t) => Err(f!("{} trouvé, mais pas réglable depuis l'app. Active son UPnP pour gérer ses ports" => "{} found, but the app cannot manage it. Enable its UPnP to manage its ports", t.nom)),
+        None if https_seulement(ip) => Err(tr("Routeur en HTTPS, non pris en charge. Sous OpenWrt, décoche « Rediriger vers HTTPS » dans LuCI (Système, Administration, Accès HTTP(S))", "HTTPS-only router, not supported. On OpenWrt, untick \"Redirect to HTTPS\" in LuCI (System, Administration, HTTP(S) Access)").into()),
         None => Err(tr("Aucun routeur reconnu à cette adresse", "No router recognised at this address").into()),
     }
 }
@@ -121,7 +121,7 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
     // Une console UniFi ne parle qu'en HTTPS ; UniFi installé sur un PC n'a rien sur le port 80.
     let accueil = page("/");
     if accueil.as_ref().is_none_or(|p| p.0.contains("location: https://")) {
-        if let Some(n) = crate::unifi::identite(ip) { return Some(Trouve { ip: ip.into(), genre: Some("unifi"), nom: "Ubiquiti UniFi".into(), detail: format!("{n}, {}", neuf()) }); }
+        if let Some(n) = crate::unifi::identite(ip) { return Some(Trouve { ip: ip.into(), genre: Some("unifi"), nom: "Ubiquiti UniFi".into(), detail: n }); }
     }
     let (entetes, corps) = accueil?;
     let tout = format!("{entetes}{corps}").to_lowercase();
@@ -152,44 +152,41 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
     }
     if tout.contains("freebox") {
         if let Some(v) = http.get(&format!("{base}/api_version")).call().ok().and_then(|r| r.into_json::<Value>().ok()).filter(|v| v["api_base_url"].is_string()) {
-            return trouve(Some("freebox"), "Freebox".into(), format!("{}, {}", txt(&v["device_name"]), neuf()));
+            return trouve(Some("freebox"), "Freebox".into(), txt(&v["device_name"]));
         }
     }
     if ["sfr", "neufbox"].iter().any(|m| tout.contains(m)) {
         if let Some((_, x)) = page("/api/1.0/?method=system.getInfo") {
-            if let Some(m) = roxmltree::Document::parse(&x).ok().and_then(|d| d.descendants().find_map(|n| n.attribute("product_id").map(String::from))) { return trouve(Some("sfr"), "Box SFR".into(), format!("{m}, {}", neuf())); }
+            if let Some(m) = roxmltree::Document::parse(&x).ok().and_then(|d| d.descendants().find_map(|n| n.attribute("product_id").map(String::from))) { return trouve(Some("sfr"), "Box SFR".into(), m); }
         }
     }
     let marque = marque(&format!("{entetes}{}", balise_titre(&corps).unwrap_or_default()));
     let essai = |url: String| match http.get(&url).call() { Ok(r) | Err(ureq::Error::Status(_, r)) => Some((r.status(), r.into_string().unwrap_or_default())), Err(_) => None };
-    if marque == Some("Bbox") || tout.contains("mabbox.bytel.fr") { return trouve(Some("bbox"), "Bbox".into(), crate::bbox::identite(ip).map_or_else(|| neuf().into(), |(m, v)| f!("{m}, logiciel {v}" => "{m}, software {v}"))); }
+    if marque == Some("Bbox") || tout.contains("mabbox.bytel.fr") { return trouve(Some("bbox"), "Bbox".into(), crate::bbox::identite(ip).map_or_else(String::new, |(m, v)| f!("{m}, logiciel {v}" => "{m}, software {v}"))); }
     if marque == Some("FRITZ!Box") {
         // Le port des applications ; les essais donnent déjà un port.
         let port = if ip.contains(':') { "" } else { ":49000" };
         if let Some((200, x)) = essai(format!("{base}{port}/tr64desc.xml")) {
             let modele = roxmltree::Document::parse(&x).ok().and_then(|d| d.descendants().find(|n| n.tag_name().name() == "modelName").and_then(|n| n.text()).map(String::from));
-            return trouve(Some("fritz"), "FRITZ!Box".into(), format!("{}, {}", modele.unwrap_or("FRITZ!Box".into()), neuf()));
+            return trouve(Some("fritz"), "FRITZ!Box".into(), modele.unwrap_or_default());
         }
         return trouve(None, "FRITZ!Box".into(), tr("Accès fermé aux applications : autorise-le sur fritz.box, Réseau local, Paramètres réseau", "Closed to applications: allow it on fritz.box, Home Network, Network Settings").into());
     }
     if marque == Some("MikroTik") || tout.contains("mikrotik") {
         // Sans mot de passe, l'API REST répond 401 ; avant RouterOS 7 elle n'existe pas.
-        if essai(format!("{base}/rest/system/resource")).is_some_and(|r| r.0 == 401) { return trouve(Some("mikrotik"), "MikroTik".into(), neuf().into()); }
+        if essai(format!("{base}/rest/system/resource")).is_some_and(|r| r.0 == 401) { return trouve(Some("mikrotik"), "MikroTik".into(), "RouterOS 7".into()); }
         return trouve(None, "MikroTik".into(), tr("RouterOS 7 est nécessaire pour le régler depuis l'app", "RouterOS 7 is needed to manage it from the app").into());
     }
     // La page d'un ASUS renvoie vers sa connexion, dont le nom de fichier et le titre sont propres à la marque.
     if marque == Some("ASUS") || tout.contains("main_login.asp") {
         if let Some((_, p)) = page("/Main_Login.asp").filter(|p| p.1.to_lowercase().contains("asus")) {
             let modele = balise_titre(&p).unwrap_or_default().replace("ASUS Login", "").replace("ASUS Wireless Router", "").trim().to_string();
-            return trouve(Some("asus"), if modele.is_empty() { "ASUS".into() } else { format!("ASUS {modele}") }, neuf().into());
+            return trouve(Some("asus"), if modele.is_empty() { "ASUS".into() } else { format!("ASUS {modele}") }, String::new());
         }
     }
     let marque = marque?;
-    trouve(None, marque.into(), tr("Reconnu, mais pas encore réglable depuis l'app", "Recognised, but not manageable from the app yet").into())
+    trouve(None, marque.into(), tr("Reconnu, mais pas réglable depuis l'app", "Recognised, but not manageable from the app").into())
 }
-
-/// Pilotes écrits d'après la documentation, sans l'appareil sous la main.
-fn neuf() -> &'static str { tr("prise en charge nouvelle, pas encore essayée sur une vraie box", "new support, not tried on a real one yet") }
 
 fn balise_titre(page: &str) -> Option<String> {
     let bas = page.to_ascii_lowercase();

@@ -73,7 +73,7 @@ impl App {
             } else { ui.label(RichText::new(tr("Ce réseau est ouvert, sans mot de passe : seul son nom se change ici.", "This network is open, without a password: only its name can be changed here.")).weak()); }
             if r.radios.len() > 1 { ui.horizontal(|ui| { ui.label(tr("Bandes", "Bands")); for b in &mut r.radios { ui.checkbox(&mut b.choisie, b.nom.as_str()); } }); }
             ui.add_space(4.0);
-            ui.colored_label(orange(), tr("Tous les appareils de ce Wi-Fi seront coupés. Il faudra taper le nouveau nom ou le nouveau mot de passe sur chacun : téléphones, télé, caméras, prises, et ce PC s'il est en Wi-Fi.", "Every device on this Wi-Fi will be cut off. The new name or password will have to be typed on each one: phones, TV, cameras, plugs, and this PC if it uses Wi-Fi."));
+            ui.colored_label(orange(), tr("Tous les appareils de ce Wi-Fi seront coupés et devront être reconnectés un par un, ce PC compris s'il est en Wi-Fi.", "Every device on this Wi-Fi will be cut off and must be reconnected one by one, including this PC if it uses Wi-Fi."));
             let cle = (!r.cle.is_empty()).then_some(r.cle.as_str());
             let erreur = verifier_reseau(&r.nom, cle).or((!r.radios.iter().any(|b| b.choisie)).then_some(tr("Choisis au moins une bande", "Choose at least one band")));
             if let Some(x) = erreur { ui.colored_label(rouge(), x); }
@@ -110,7 +110,7 @@ impl App {
                 ui.label(titre(tr("Couper le Wi-Fi à certaines heures", "Turn the Wi-Fi off at certain times")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if !h.coupures.is_empty() && bascule(ui, h.actif, libre) {
-                        self.demander(Action::Horaires(Horaires { actif: !h.actif, ..h.clone() }), if h.actif { tr("Arrêter le programme ? Le Wi-Fi restera allumé tout le temps.", "Stop the schedule? The Wi-Fi will stay on all the time.") } else { tr("Suivre ce programme ? Aux heures indiquées, tous les appareils en Wi-Fi seront coupés, caméras et alarmes comprises.", "Follow this schedule? At these times, every Wi-Fi device will be cut off, including cameras and alarms.") });
+                        self.demander(Action::Horaires(Horaires { actif: !h.actif, ..h.clone() }), if h.actif { tr("Arrêter le programme ? Le Wi-Fi restera allumé tout le temps.", "Stop the schedule? The Wi-Fi will stay on all the time.") } else { tr("Activer ce programme ? À ces heures, tout le Wi-Fi sera coupé, caméras et alarmes comprises.", "Turn on this schedule? At these times all Wi-Fi will be off, including for cameras and alarms.") });
                     }
                     if action(ui, libre, tr("Modifier les heures…", "Change the times…")).clicked() {
                         let jours = (1..=7).map(|j| h.coupures.iter().find(|c| c.jour == j).map_or((false, 0, 360), |c| (true, c.debut, c.fin))).collect();
@@ -136,7 +136,7 @@ impl App {
         let m = dialogue("programme", ctx).show(ctx, |ui| {
             ui.set_width(460.0);
             ui.heading(tr("Heures sans Wi-Fi", "Hours without Wi-Fi"));
-            ui.label(tr("Coche les jours où le Wi-Fi doit s'éteindre. Une fin plus tôt que le début tombe le lendemain.", "Tick the days when the Wi-Fi must turn off. An end earlier than the start falls on the next day."));
+            ui.label(tr("Jours où le Wi-Fi s'éteint. Si la fin est avant le début, elle tombe le lendemain.", "Days when the Wi-Fi turns off. If the end is before the start, it falls on the next day."));
             egui::Grid::new("jours").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| for (i, (on, debut, fin)) in p.jours.iter_mut().enumerate() {
                 ui.checkbox(on, jour(i as u8 + 1));
                 ui.add_enabled_ui(*on, |ui| choix_heure(ui, ("debut", i), debut));
@@ -146,7 +146,7 @@ impl App {
             });
             let copie = p.jours.iter().find(|j| j.0).copied();
             if ui.add_enabled(copie.is_some(), egui::Button::new(tr("Mêmes heures tous les jours", "Same times every day"))).clicked() { if let Some(c) = copie { p.jours.fill(c); } }
-            ui.colored_label(orange(), tr("À ces heures, tous les appareils en Wi-Fi sont coupés, caméras et alarmes comprises. Les prises réseau et le téléphone ne changent pas.", "At these times every Wi-Fi device is cut off, including cameras and alarms. Network sockets and the telephone do not change."));
+            ui.colored_label(orange(), tr("Coupe tout le Wi-Fi, caméras et alarmes comprises. Le câble et le téléphone continuent de marcher.", "Cuts all Wi-Fi, including cameras and alarms. Cable and telephone keep working."));
             let vide = p.jours.iter().any(|j| j.0 && j.1 == j.2);
             if vide { ui.colored_label(rouge(), tr("Le début et la fin doivent être différents", "The start and the end must be different")); }
             ui.horizontal(|ui| {
@@ -185,7 +185,7 @@ impl App {
             if let Some(e) = erreur { ui.colored_label(rouge(), e); }
         });
         if let Some((x, y)) = demande {
-            self.demander(Action::Plage(x.clone(), y.clone()), f!("Distribuer les adresses de {x} à {y} ? Le réseau peut se couper quelques instants. Les adresses réservées en dehors de cette plage sont à vérifier." => "Hand out addresses from {x} to {y}? The network may cut out for a moment. Check the reserved addresses outside this range."));
+            self.demander(Action::Plage(x.clone(), y.clone()), f!("Distribuer les adresses de {x} à {y} ? Courte coupure possible. Vérifie les adresses réservées hors de cette plage." => "Hand out addresses from {x} to {y}? The network may drop briefly. Check reserved addresses outside this range."));
             fini = true;
         }
         if fini { self.avance.plage = None; }
@@ -205,7 +205,7 @@ impl App {
                     }).weak());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if action(ui, libre, tr("Sauvegarder maintenant", "Back up now")).clicked() {
-                    self.demander(Action::Sauvegarder, tr("Envoyer une copie des réglages de la box chez l'opérateur ? Elle remplace la précédente et sert à la remettre en état après une remise à zéro.", "Send a copy of the router's settings to the provider? It replaces the previous one and is used to restore the router after a factory reset."));
+                    self.demander(Action::Sauvegarder, tr("Sauvegarder les réglages de la box chez l'opérateur ? Cette copie remplace la précédente.", "Back up the router's settings to the provider? This copy replaces the previous one."));
                 });
             }));
         }
@@ -230,7 +230,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(titre(tr("Nom Internet (DynDNS)", "Internet name (DynDNS)")));
-                    ui.label(RichText::new(tr("Un nom comme maison.ddns.net qui suit l'adresse de la box quand elle change. Il se crée d'abord chez le service choisi.", "A name such as home.ddns.net that follows the router's address when it changes. Create it first with the chosen service.")).weak());
+                    ui.label(RichText::new(tr("Un nom fixe, comme maison.ddns.net, pour joindre ta box. Crée-le d'abord chez le service choisi.", "A fixed name, such as home.ddns.net, to reach your router. Create it first with the chosen service.")).weak());
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if bascule(ui, d.actif, libre) {
                     self.demander(Action::DynDns(!d.actif), if d.actif { tr("Arrêter la mise à jour des noms Internet ? Ils ne suivront plus l'adresse de la box.", "Stop updating the Internet names? They will no longer follow the router's address.") } else { tr("Activer la mise à jour des noms Internet ?", "Turn on updating of the Internet names?") });
@@ -257,7 +257,7 @@ impl App {
             });
             if ajouter {
                 let n = std::mem::take(&mut self.avance.dns);
-                let t = f!("Ajouter {} ({}) ? La box enverra son adresse à ce service avec l'utilisateur et le mot de passe tapés." => "Add {} ({})? The router will send its address to this service with the user and password typed.", n.nom, n.service);
+                let t = f!("Ajouter {} ({}) ? La box enverra son adresse et ces identifiants à ce service." => "Add {} ({})? The router will send its address and these credentials to this service.", n.nom, n.service);
                 self.demander(Action::AjouterDns(n), t);
             }
         });

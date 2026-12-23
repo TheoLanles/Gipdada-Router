@@ -151,7 +151,7 @@ impl OpenWrt {
         if h.actif {
             let i = self.appel("system", "info", json!({}))?;
             let d = nombre(&i["localtime"]).map_or(0, |t| (t - heure_locale()) / 60);
-            if d.abs() > 5 { return Err(f!("L'horloge du routeur n'est pas à l'heure ({d:+} min) : le Wi-Fi se couperait au mauvais moment. Règle-la d'abord dans l'onglet Système" => "The router's clock is wrong ({d:+} min): the Wi-Fi would turn off at the wrong time. Set it first in the System tab")); }
+            if d.abs() > 5 { return Err(f!("Horloge du routeur décalée ({d:+} min) : règle-la d'abord dans l'onglet Système" => "The router's clock is off ({d:+} min): set it first in the System tab")); }
         }
         let apres = ecrire_cron(&avant, h);
         self.appel("file", "write", json!({"path": CRONTAB, "data": apres, "mode": 0o600}))?;

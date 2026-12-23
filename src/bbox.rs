@@ -144,8 +144,8 @@ impl Bbox {
                 if self.session.is_empty() { Err(tr("La Bbox n'a pas ouvert de session", "The Bbox did not open a session").into()) } else { Ok(()) }
             }
             // Chaque nouvel essai prolonge le verrouillage : on ne réessaie pas tout seul.
-            Err((429, _)) => { self.mdp.clear(); Err(tr("Mot de passe refusé : la Bbox s'est verrouillée après plusieurs échecs, attends quelques minutes", "Password rejected: the Bbox locked itself after several failures, wait a few minutes").into()) }
-            Err((400 | 401 | 403, _)) => { self.mdp.clear(); Err(tr("Mot de passe refusé par la Bbox (attention, elle se verrouille après plusieurs échecs)", "Password rejected by the Bbox (careful, it locks itself after several failures)").into()) }
+            Err((429, _)) => { self.mdp.clear(); Err(tr("Mot de passe refusé : Bbox verrouillée après trop d'essais, attends quelques minutes", "Password rejected: Bbox locked after too many attempts, wait a few minutes").into()) }
+            Err((400 | 401 | 403, _)) => { self.mdp.clear(); Err(tr("Mot de passe refusé par la Bbox. Elle se verrouille après plusieurs échecs", "Password rejected by the Bbox. It locks after several failures").into()) }
             Err(e) => Err(e.1),
         }
     }
