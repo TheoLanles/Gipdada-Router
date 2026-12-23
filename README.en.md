@@ -18,7 +18,7 @@ Gipdada-Router was designed to address this:
 
 The time the Livebox needs to apply a setting is unchanged; only the wait in front of the screen disappears.
 
-The project now supports other routers. A Livebox is not required: a Freebox, a Bbox or an OpenWrt router alone is enough. The full list is in [Supported routers](#supported-routers).
+The project now supports other routers. A Livebox is not required: a Bbox, a Freebox or an OpenWrt router alone is enough. The full list is in [Supported routers](#supported-routers).
 
 The application is written in [Rust](https://www.rust-lang.org): a lightweight native program, with no embedded browser.
 
@@ -52,49 +52,49 @@ The screenshots below show a fictitious network.
 
 ✅ yes · ❌ no · ➖ not applicable
 
-|  | Livebox | Freebox | OpenWrt, main router | OpenWrt, access point | Xiaomi MiWiFi | SFR Box | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Others, through UPnP |
+|  | Livebox | Bbox | Freebox | SFR Box | OpenWrt, main router | OpenWrt, access point | Ubiquiti UniFi | ASUS | Xiaomi MiWiFi | FRITZ!Box | MikroTik | Others, through UPnP |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | Status and information | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
 | Connected devices, map | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Rename a device on the router ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
-| Block Internet for a device | ✅ | ✅ | ✅ | ➖ | Wi-Fi only | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Wake-on-LAN | ✅ | ✅ | ✅ | ❌ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Turn Wi-Fi on or off | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
-| Guest Wi-Fi | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Change the Wi-Fi channel | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Change the Wi-Fi name and password | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Hide the Wi-Fi name | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Wi-Fi security (WPA2, WPA3) | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Rename a device on the router ³ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Block Internet for a device | ✅ | ❌ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | Wi-Fi only | ✅ | ✅ | ❌ |
+| Wake-on-LAN | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ❌ |
+| Turn Wi-Fi on or off | ✅ | ✅ | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
+| Guest Wi-Fi | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Change the Wi-Fi channel | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Change the Wi-Fi name and password | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Hide the Wi-Fi name | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Wi-Fi security (WPA2, WPA3) | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Pair a device with WPS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Wi-Fi schedule | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi schedule | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Guest Wi-Fi duration | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Wi-Fi power and channel width | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Nearby Wi-Fi networks | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Disconnect a device from the Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| Wi-Fi QR code and password | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
-| Open and close ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Disable a rule without deleting it | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Edit a port that is already open | ✅ ¹¹ | ✅ | ✅ | ➖ | ✅ ¹¹ ⁶ | ❌ | ✅ ¹¹ | ✅ ¹¹ | ✅ ¹¹ | ✅ | ✅ | ✅ ¹¹ |
-| IPv6 openings | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Firewall level | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Ping answer, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
-| Turn UPnP on or off | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
-| Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
-| Range of addresses handed out | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| DynDNS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi power and channel width | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Nearby Wi-Fi networks | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Disconnect a device from the Wi-Fi | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi QR code and password | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Open and close ports | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ✅ |
+| Disable a rule without deleting it | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Edit a port that is already open | ✅ ¹¹ | ✅ ¹¹ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ ¹¹ | ✅ ¹¹ ⁶ | ✅ ¹¹ | ✅ | ✅ ¹¹ |
+| IPv6 openings | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Firewall level | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Ping answer, DMZ | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ✅ | DMZ ⁶ | ❌ | ✅ | ❌ |
+| Turn UPnP on or off | ✅ | ✅ | ✅ | ❌ | ✅ ⁵ | ➖ | ❌ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ |
+| Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ |
+| Range of addresses handed out | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ❌ | ✅ ⁶ | ❌ | ❌ | ❌ |
+| DynDNS | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Backup, restart history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Wi-Fi standards supported | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Ethernet ports: speed, live traffic | ✅ | ✅ | ✅ | ✅ | plugged in or not | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
-| Call log (read-only) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Router name | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Router update: search, installation | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Backup of the settings on the PC | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| TV boxes: link, signal, status | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ ¹⁰ | ❌ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ |
-| Wi-Fi repeaters and their devices | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
-| Services, router log, time zone | ❌ | ❌ | ✅ | ✅ | time zone | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Indicator lights | ✅ ¹² | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi standards supported | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ✅ | ✅ | ❌ |
+| Ethernet ports: speed, live traffic | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | plugged in or not | ✅ ⁸ | ✅ | ❌ |
+| Call log (read-only) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Router name | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Router update: search, installation | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Backup of the settings on the PC | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| TV boxes: link, signal, status | ✅ | ✅ ¹⁰ | ✅ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi repeaters and their devices | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Services, router log, time zone | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | time zone | ❌ | ❌ | ❌ |
+| Indicator lights | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Tested on a real device** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | API reading only ⁹ | ❌ | ❌ | ❌ | reading only |
+| **Tested on a real device** | Livebox 5 | API reading only ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | reading only |
 
 1. Connection status and public IP address only.
 2. Devices on this router's own Wi-Fi only.
@@ -113,7 +113,7 @@ The screenshots below show a fictitious network.
 
 **Known limitations**
 
-- On real devices, reading and renaming are the main functions verified so far. Support for Freebox, SFR Box, Bbox, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi and OpenWrt as main router is based on their documentation and has only been tested with simulated routers (for the Bbox, using answers taken from a real one). Feedback from real models is welcome in the [Issues](../../issues).
+- On real devices, reading and renaming are the main functions verified so far. Support for Bbox, Freebox, SFR Box, OpenWrt as main router, Ubiquiti UniFi, ASUS, FRITZ!Box and MikroTik is based on their documentation and has only been tested with simulated routers (for the Bbox, using answers taken from a real one). Feedback from real models is welcome in the [Issues](../../issues).
 - "Others": TP-Link, Netgear and any router with UPnP enabled.
 - A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
 - Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address. Wi-Fi repeaters appear on the map with their devices, read-only.
@@ -185,7 +185,7 @@ Feedback and fixes are welcome in the [Issues](../../issues) and [Pull requests]
 - **[egui](https://github.com/emilk/egui)**: the interface, and the other Rust libraries listed in [Cargo.toml](Cargo.toml).
 - **[Inno Setup](https://jrsoftware.org/isinfo.php)** and **[WiX](https://wixtoolset.org)**: the installers.
 
-Livebox and Orange, Freebox and Free, Bbox and Bouygues Telecom, SFR, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi, Xiaomi, OpenWrt and the other names and logos belong to their owners. They are only used to recognise the routers. This project is not affiliated with any of these brands.
+Livebox and Orange, Bbox and Bouygues Telecom, Freebox and Free, SFR, OpenWrt, Ubiquiti UniFi, ASUS, Xiaomi, FRITZ!Box, MikroTik and the other names and logos belong to their owners. They are only used to recognise the routers. This project is not affiliated with any of these brands.
 
 ## Licence
 
