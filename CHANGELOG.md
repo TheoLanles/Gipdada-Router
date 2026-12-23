@@ -1,5 +1,10 @@
 # Changelog
 
+## Non publié
+
+- Bbox : journal des appels en lecture seule, DynDNS, horaires de coupure du Wi-Fi et réseaux Wi-Fi voisins.
+- Bbox : après un changement de port, de pare-feu ou d'adresse réservée, seule la partie concernée est relue.
+
 ## 0.6.9
 
 - Textes de l'application plus courts et plus clairs, en français et en anglais, contribution de [TheoLanles](https://github.com/TheoLanles) ([#5](https://github.com/stevSTANY/Gipdada-Router/pull/5)).

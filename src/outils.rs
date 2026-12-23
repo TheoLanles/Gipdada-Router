@@ -114,7 +114,8 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(titre(tr("Réseaux Wi-Fi voisins", "Nearby Wi-Fi networks")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if action(ui, libre, tr("Chercher…", "Search…")).clicked() {
-                    self.demander(Action::Voisins, tr("Chercher les réseaux Wi-Fi voisins ? Le Wi-Fi peut ralentir ou se couper quelques secondes.", "Look for nearby Wi-Fi networks? The Wi-Fi may slow down or drop for a few seconds."));
+                    let bbox = self.fiches[self.courant()].c.genre == "bbox";
+                    self.demander(Action::Voisins, if bbox { tr("Chercher les réseaux Wi-Fi voisins ? Le Wi-Fi peut se couper jusqu'à deux minutes.", "Look for nearby Wi-Fi networks? The Wi-Fi may drop for up to two minutes.") } else { tr("Chercher les réseaux Wi-Fi voisins ? Le Wi-Fi peut ralentir ou se couper quelques secondes.", "Look for nearby Wi-Fi networks? The Wi-Fi may slow down or drop for a few seconds.") });
                 });
             });
             if e.voisins.is_empty() { ui.label(RichText::new(tr("Pour voir quels canaux sont déjà pris autour de toi.", "To see which channels are already used around you.")).weak()); return; }
