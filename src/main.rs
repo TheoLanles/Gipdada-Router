@@ -7,6 +7,7 @@ mod barre;
 mod bbox;
 mod carte;
 mod decouverte;
+mod equipements;
 mod freebox;
 mod fritz;
 mod journal;
@@ -923,7 +924,7 @@ impl App {
             });
             // Prises CPL, répéteurs… : vus par la box, mais sans page de réglage à piloter.
             let l: Vec<&Client> = self.clients().filter(|c| { let d = |k: &str| c.details.iter().find(|x| x.0 == k).map_or("", |x| x.1.as_str());
-                !self.fiches.iter().any(|f| f.c.ip == c.ip) && (matches!(d("Type"), "HomePlug" | "SAH AP" | "Répéteur Wi-Fi") || d("Fabricant").to_lowercase().contains("tp-link")) }).collect();
+                !self.fiches.iter().any(|f| f.c.ip == c.ip) && (c.role() != Role::Appareil || d("Type") == "HomePlug" || d("Fabricant").to_lowercase().contains("tp-link")) }).collect();
             if !l.is_empty() {
                 ui.add_space(8.0);
                 ui.label(titre(tr("Autres équipements réseau vus par la box", "Other network equipment seen by the router")));
@@ -1584,6 +1585,7 @@ impl App {
             let (a, b) = l.split_at(l.len().div_ceil(2));
             ui.columns(2, |c| { colonne(&mut c[0], 0, a); colonne(&mut c[1], 1, b); });
         } else { colonne(ui, 0, &l); }
+        self.equipements(ui, e);
         self.materiel(ui, e);
         ui.add_space(20.0);
         if self.capacites().local && action(ui, self.fiches[self.courant()].repos(), RichText::new(tr("Redémarrer…", "Restart…")).color(rouge())).clicked() {

@@ -34,7 +34,7 @@ pub fn champ(x: &str) -> String {
         ("Débit descendant max", "Max download speed"), ("Débit montant max", "Max upload speed"), ("Débit descendant", "Download speed"), ("Débit montant", "Upload speed"),
         ("Fabricant", "Manufacturer"), ("Toutes les IPv4", "All IPv4"), ("Adresses IPv6", "IPv6 addresses"), ("Première connexion", "First seen"), ("Dernière connexion", "Last seen"),
         ("Préfixe IPv6", "IPv6 prefix"), ("Passerelle Internet", "Internet gateway"), ("Serveurs DNS", "DNS servers"), ("Télévision", "Television"), ("Disponible", "Available"), ("Indisponible", "Unavailable"), ("Ligne", "Line"), ("Borne Wi-Fi", "Access point"), ("Réseau", "Network"), ("Appareils connectés", "Connected devices"),
-        ("Bail DHCP", "DHCP lease"), ("Norme Wi-Fi", "Wi-Fi standard"), ("Débit de la liaison", "Link speed"), ("Liaison inconnue", "Unknown link"), ("Câble", "Cable")];
+        ("Bail DHCP", "DHCP lease"), ("Norme Wi-Fi", "Wi-Fi standard"), ("Débit de la liaison", "Link speed"), ("Liaison inconnue", "Unknown link"), ("État", "Status"), ("Utilisation", "In use for"), ("En marche", "On"), ("En veille", "On standby"), ("Ne répond pas, sans doute en veille", "Not answering, probably on standby"), ("Télévision en direct", "Live television"), ("Vidéo à la demande", "Video on demand"), ("Câble", "Cable")];
     if let Some(m) = mots.iter().find(|m| m.0 == x) { return m.1.into(); }
     if let Some(n) = x.strip_prefix("Câble ") { return format!("Cable {n}"); }
     if let Some(n) = x.strip_prefix("Prise ") { return format!("Socket {n}"); }

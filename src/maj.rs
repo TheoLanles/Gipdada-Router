@@ -151,6 +151,11 @@ fn empreinte(f: &Path) -> Res<String> {
     Ok(hexa(&h.finalize()))
 }
 
+const EMPREINTES: &str = "SHA256SUMS.txt";
+
+/// Empreinte d'un fichier dans une liste au format de sha256sum.
+fn annoncee(liste: &str, nom: &str) -> Option<String> { liste.lines().filter_map(|l| l.split_once(char::is_whitespace)).find(|(_, n)| n.trim_start().trim_start_matches('*').trim_end() == nom).map(|x| x.0.to_lowercase()) }
+
 /// Cherche une version plus récente et la télécharge. None : l'app est à jour.
 fn preparer(api: &str, page: &str, d: &Path, pose: Pose, actuelle: &str, tx: &Sender<Suivi>, reveiller: &dyn Fn()) -> Res<Option<Prete>> {
     let http = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(30)).user_agent("Gipdada-Router").build();
@@ -168,6 +173,14 @@ fn preparer(api: &str, page: &str, d: &Path, pose: Pose, actuelle: &str, tx: &Se
     let (nom, url) = (txt(&a["name"]), txt(&a["browser_download_url"]));
     let attendue = txt(&a["digest"]).strip_prefix("sha256:").map(str::to_lowercase).filter(|h| h.len() == 64).ok_or(tr("GitHub ne donne pas l'empreinte du fichier", "GitHub does not give the file's checksum"))?;
     if !url.starts_with(page) || !nom.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) { return Err(tr("adresse de téléchargement inattendue", "unexpected download address").into()); }
+    // Le fichier d'empreintes publié avec la version doit dire la même chose que GitHub. Il n'existe que depuis la 0.6.7.
+    if let Some(s) = v["assets"].as_array().into_iter().flatten().find(|a| a["name"] == EMPREINTES) {
+        let u = txt(&s["browser_download_url"]);
+        if !u.starts_with(page) { return Err(tr("adresse de téléchargement inattendue", "unexpected download address").into()); }
+        let mut t = String::new();
+        http.get(&u).call().map_err(muet)?.into_reader().take(64 << 10).read_to_string(&mut t).map_err(|_| tr("fichier d'empreintes illisible", "unreadable checksum file"))?;
+        if annoncee(&t, &nom).as_deref() != Some(attendue.as_str()) { return Err(tr("l'empreinte publiée ne correspond pas au fichier, rien n'est installé", "the published checksum does not match the file, nothing is installed").into()); }
+    }
     std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     let fichier = d.join(&nom);
     let prete = Prete { version: nouvelle.clone(), fichier: fichier.clone(), empreinte: attendue.clone() };
@@ -244,14 +257,18 @@ mod tests {
     use super::*;
     use crate::modele::essais::serveur;
 
-    fn essai(nom: &str, tag: &'static str, contenu: &'static str, digest: String) -> (Res<Option<Prete>>, PathBuf) {
+    fn essai(nom: &str, tag: &'static str, contenu: &'static str, digest: String) -> (Res<Option<Prete>>, PathBuf) { essai_avec(nom, tag, contenu, digest, None) }
+    fn essai_avec(nom: &str, tag: &'static str, contenu: &'static str, digest: String, liste: Option<String>) -> (Res<Option<Prete>>, PathBuf) {
         let d = std::env::temp_dir().join(format!("gipdada-maj-{nom}-{}", std::process::id()));
         let port = std::sync::Arc::new(std::sync::Mutex::new(0u16));
         let p2 = port.clone();
         *port.lock().unwrap() = serveur(move |_, chemin, _| {
             let base = format!("http://127.0.0.1:{}", p2.lock().unwrap());
             let f = |n: &str| serde_json::json!({"name": n, "size": contenu.len(), "digest": digest, "browser_download_url": format!("{base}/f/{n}")});
-            (200, if chemin == "/releases/latest" { serde_json::json!({"tag_name": tag, "assets": [f("Gipdada-Router-9.0.0-x64.msi"), f("Gipdada-Router-9.0.0-x64-setup.exe")]}).to_string() } else { contenu.into() })
+            if chemin.ends_with(EMPREINTES) { return (200, liste.clone().unwrap()); }
+            let mut a = vec![f("Gipdada-Router-9.0.0-x64.msi"), f("Gipdada-Router-9.0.0-x64-setup.exe")];
+            if liste.is_some() { a.push(f(EMPREINTES)); }
+            (200, if chemin == "/releases/latest" { serde_json::json!({"tag_name": tag, "assets": a}).to_string() } else { contenu.into() })
         });
         let b = format!("http://127.0.0.1:{}", port.lock().unwrap());
         (preparer(&b, &b, &d, Pose::Msi { pc: true }, "0.5.0", &channel().0, &|| ()), d)
@@ -265,6 +282,18 @@ mod tests {
         assert_eq!((p.version.as_str(), std::fs::read_to_string(&p.fichier).unwrap().as_str()), ("9.0.0", "contenu"));
         assert!(p.fichier.ends_with("Gipdada-Router-9.0.0-x64.msi"));
         std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn fichier_d_empreintes_compare() {
+        let bonne = sha("contenu")[7..].to_string();
+        let (r, d) = essai_avec("liste", "v9.0.0", "contenu", sha("contenu"), Some(format!("{}  Gipdada-Router-9.0.0-x64-setup.exe\n{bonne}  Gipdada-Router-9.0.0-x64.msi\n", "0".repeat(64))));
+        assert!(r.unwrap().is_some());
+        std::fs::remove_dir_all(d).unwrap();
+        // Autre empreinte, ou fichier absent de la liste : rien n'est téléchargé.
+        for l in [format!("{}  Gipdada-Router-9.0.0-x64.msi", "0".repeat(64)), format!("{bonne}  autre.msi"), String::new()] {
+            let (r, d) = essai_avec("fausse", "v9.0.0", "contenu", sha("contenu"), Some(l));
+            assert!(r.unwrap_err().contains("empreinte") && !d.exists());
+        }
     }
     #[test]
     fn fichier_abime_refuse() {

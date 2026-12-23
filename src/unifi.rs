@@ -4,7 +4,7 @@ use crate::modele::*;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
-pub struct UniFi { http: ureq::Agent, ip: String, base: String, /** UniFi OS : autre page de connexion, et API sous /proxy/network. */ os: bool, site: String, nom: String, mdp: String, cookie: String, csrf: String }
+pub struct UniFi { http: ureq::Agent, ip: String, base: String, /** UniFi OS : autre page de connexion, et API sous /proxy/network. */ os: bool, site: String, nom: String, mdp: String, cookie: String, csrf: String, /** Adresses MAC des bornes. */ bornes: Vec<String> }
 
 /// Une console UniFi signe elle-même son certificat : aucun n'est refusé. L'échange reste chiffré, mais l'identité n'est pas prouvée, d'où l'usage réservé aux adresses de la maison.
 #[derive(Debug)]
@@ -73,7 +73,7 @@ fn prises(appareils: &Value) -> Vec<Prise> {
 }
 
 impl UniFi {
-    pub fn new(ip: &str) -> Self { Self { http: agent_https(40), ip: ip.into(), base: String::new(), os: false, site: "default".into(), nom: "admin".into(), mdp: String::new(), cookie: String::new(), csrf: String::new() } }
+    pub fn new(ip: &str) -> Self { Self { http: agent_https(40), ip: ip.into(), base: String::new(), os: false, site: "default".into(), nom: "admin".into(), mdp: String::new(), cookie: String::new(), csrf: String::new(), bornes: vec![] } }
 
     fn demande(&mut self, verbe: &str, url: &str, corps: Option<&Value>) -> Res<(u16, Value)> {
         let mut r = self.http.request(verbe, url);
@@ -185,6 +185,19 @@ impl UniFi {
                 ..Default::default() });
         }
 
+        self.bornes = elements(&appareils).filter(|d| d["type"] == "uap" && !est_passerelle(d)).map(|d| txt(&d["mac"]).to_uppercase()).collect();
+        for d in elements(&appareils).filter(|d| d["type"] == "uap" && !est_passerelle(d)) {
+            let mac = txt(&d["mac"]).to_uppercase();
+            let ondes = d["uplink"]["type"] == "wireless";
+            e.clients.retain(|c| c.mac != mac);
+            let mut c = Client { nom: txt(&d["name"]), ip: txt(&d["ip"]), mac: mac.clone(), actif: d["state"] == 1, lien: if ondes { "Wi-Fi" } else { "Câble" }.into(), signal: nombre(&d["uplink"]["signal"]).filter(|s| ondes && *s < 0), role: Role::Repeteur, ..Default::default() };
+            c.ajouter("Modèle", txt(&d["model"]));
+            c.ajouter("Logiciel", txt(&d["version"]));
+            e.clients.push(c);
+            let l: Vec<String> = fiches.iter().filter(|f| f.0 && f.1["is_wired"] == false && txt(&f.1["ap_mac"]).eq_ignore_ascii_case(&mac)).map(|f| txt(&f.1["mac"]).to_uppercase()).collect();
+            crate::equipements::relier(&mut e.clients, &mac, &l);
+        }
+
         if e.principal {
             for r in elements(&self.lire_site("rest/portforward")?) {
                 let ext = txt(&r["dst_port"]);
@@ -233,6 +246,8 @@ impl Routeur for UniFi {
     fn lire_prises(&mut self) -> Res<Vec<Prise>> { Ok(prises(&self.lire_site("stat/device")?)) }
 
     fn agir(&mut self, a: &Action) -> Res<String> {
+        // Une borne n'est pas un appareil relié : la console créerait une fiche sans effet.
+        if let Action::Renommer(m, _) | Action::Bloquer(m, _) | Action::Ejecter(m) | Action::Reserver(m, _) = a { if self.bornes.contains(&m.to_uppercase()) { return Err(tr("Une borne UniFi se règle sur la page UniFi", "A UniFi access point is managed from the UniFi page").into()); } }
         match a {
             Action::Radio(id, on) => { self.ecrire("PUT", &format!("rest/wlanconf/{id}"), json!({"enabled": on}))?; }
             Action::Cacher(id, oui) => { self.ecrire("PUT", &format!("rest/wlanconf/{id}"), json!({"hide_ssid": oui}))?; }
@@ -317,6 +332,10 @@ mod tests {
             assert!(e.principal && e.plage_dhcp == "192.168.1.6 à 192.168.1.254", "{e:?}");
             assert_eq!(e.prises.iter().map(|p| (p.nom.as_str(), p.branchee, p.max)).collect::<Vec<_>>(), [("Port 1", true, 1000), ("SFP", false, 10_000)]);
             assert_eq!(e.radios.iter().map(|r| (r.bande.as_str(), r.normes.as_str(), r.cle.is_some())).collect::<Vec<_>>(), [("2.4GHz + 5GHz", "ac/ax", true), ("5GHz", "ac/ax", false)]);
+            let b = e.clients.iter().find(|c| c.role() == Role::Repeteur).unwrap();
+            assert_eq!((b.mac.as_str(), b.nom.as_str(), b.actif, b.detail("Appareils connectés")), ("02:00:00:00:00:02", "Étage", true, "1"));
+            assert!(u.agir(&Action::Renommer(b.mac.clone(), "x".into())).is_err());
+            assert_eq!(e.clients.iter().find(|c| c.mac == mac).unwrap().borne, b.mac);
             let c = e.clients.iter().find(|c| c.mac == mac).unwrap();
             assert_eq!((c.nom.as_str(), c.lien.as_str(), c.signal, c.actif, e.clients.iter().filter(|c| c.bloque && !c.actif).count()), ("pc", "Wi-Fi 5", Some(-55), true, 1));
             u.agir(&Action::Renommer(mac.clone(), "Salon".into())).unwrap();

@@ -36,7 +36,7 @@ pub fn replier(mut l: Vec<Noeud>) -> Vec<Noeud> {
 }
 
 /// « Wi-Fi 2.4 » et « Wi-Fi 2,4 » selon le routeur : une seule écriture à l'écran.
-fn joli(lien: &str) -> String {
+pub fn joli(lien: &str) -> String {
     match lien { "" => "Liaison inconnue".into(), "Wi-Fi 2.4" | "Wi-Fi 2,4" => "Wi-Fi 2,4 GHz".into(), "Wi-Fi 5" => "Wi-Fi 5 GHz".into(), "Wi-Fi 6" => "Wi-Fi 6 GHz".into(), l => l.into() }
 }
 

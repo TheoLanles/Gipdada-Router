@@ -74,6 +74,7 @@ fn par_repeteur(r: &Value, clients: &mut [Client]) {
             let version = txt(&r["version"]);
             if !version.is_empty() { c.details.push(("Logiciel".into(), version)); }
             c.details.push(("Appareils connectés".into(), relies.to_string()));
+            c.role = Role::Repeteur;
         }
     }
 }

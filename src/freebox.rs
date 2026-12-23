@@ -8,6 +8,8 @@ const APP: &str = "ovh.gipdada.router";
 
 pub struct Freebox { http: ureq::Agent, base: String, jeton: String, session: String, reglages: bool }
 
+fn onde(bande: &Value) -> String { match txt(bande).as_str() { "2d4g" => "Wi-Fi 2,4".into(), "5g" => "Wi-Fi 5".into(), "6g" => "Wi-Fi 6".into(), _ => "Wi-Fi".into() } }
+
 impl Freebox {
     pub fn new(ip: &str) -> Self { Self { http: agent(), base: format!("http://{ip}/api"), jeton: String::new(), session: String::new(), reglages: false } }
 
@@ -151,6 +153,53 @@ impl Freebox {
         Ok(())
     }
 
+    /// Freebox Player. Son état demande un droit à part, et les modèles sous Android ne le donnent pas.
+    fn lecteurs(&mut self, clients: &mut [Client]) {
+        for p in self.lire("latest/player/").unwrap_or_default().as_array().into_iter().flatten() {
+            let mac = txt(&p["mac"]).to_uppercase();
+            let Some(c) = clients.iter_mut().find(|c| c.mac == mac) else { continue };
+            c.role = Role::Decodeur;
+            c.ajouter("Modèle", txt(&p["device_model"]));
+            if p["reachable"] != true || p["api_available"] != true { continue; }
+            let version = txt(&p["api_version"]).split('.').next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(6);
+            if let Ok(s) = self.lire(&format!("latest/player/{}/api/v{version}/status/", txt(&p["id"]))) {
+                c.ajouter("État", match txt(&s["power_state"]).as_str() { "running" => "En marche", "standby" => "En veille", _ => "" });
+            }
+        }
+    }
+
+    /// Répéteurs Wi-Fi de Free, et les appareils reliés à chacun. Free ne documente pas ces pages : une erreur n'est pas signalée.
+    fn repeteurs(&mut self, clients: &mut Vec<Client>) {
+        for r in self.lire("latest/repeater/").unwrap_or_default().as_array().into_iter().flatten() {
+            let mac = txt(&r["main_mac"]).to_uppercase();
+            if mac.is_empty() { continue; }
+            let actif = r["connection"] == "connected";
+            if !clients.iter().any(|c| c.mac == mac) { clients.push(Client { mac: mac.clone(), ip: txt(&r["ip"]["v4"]), ..Default::default() }); }
+            let Some(c) = clients.iter_mut().find(|c| c.mac == mac) else { continue };
+            (c.actif, c.role) = (actif, Role::Repeteur);
+            let nom = txt(&r["name"]);
+            if !nom.is_empty() { c.nom = nom; }
+            c.ajouter("Modèle", txt(&r["model"]));
+            c.ajouter("Logiciel", txt(&r["firmware_version"]));
+            // La liaison dont la Freebox se sert vers le répéteur.
+            if let Some(b) = r["backhaul"].as_array().into_iter().flatten().find(|b| b["best"] == true) {
+                (c.lien, c.signal) = if b["type"] == "wifi" { (onde(&b["band"]), nombre(&b["signal"]).filter(|s| *s < 0)) } else { ("Câble".into(), None) };
+            }
+            if !actif { continue; }
+            let l = self.lire(&format!("latest/repeater/{}/host/", txt(&r["id"]))).unwrap_or_default();
+            let mut enfants = vec![];
+            for h in l.as_array().into_iter().flatten() {
+                let m = Some(txt(&h["l2ident"]["id"])).filter(|m| !m.is_empty()).unwrap_or_else(|| txt(&h["l2ident"][0]["id"])).to_uppercase();
+                let a = &h["access_point"];
+                if let Some(c) = clients.iter_mut().find(|c| c.mac == m && a["connectivity_type"] == "wifi") {
+                    (c.lien, c.signal) = (onde(&a["wifi_information"]["band"]), nombre(&a["wifi_information"]["signal"]).filter(|s| *s < 0));
+                }
+                enfants.push(m);
+            }
+            crate::equipements::relier(clients, &mac, &enfants);
+        }
+    }
+
     fn lire_appareils(&mut self, e: &mut Etat) -> Res<()> {
         let mut ondes: HashMap<String, (String, Option<i64>)> = HashMap::new();
         for r in e.radios.clone() {
@@ -172,6 +221,8 @@ impl Freebox {
                 details: details.into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), mac,
                 ..Default::default() });
         }
+        self.lecteurs(&mut e.clients);
+        self.repeteurs(&mut e.clients);
         Ok(())
     }
 
@@ -282,6 +333,10 @@ mod tests {
                 ("GET", "v4/dhcp/config/") => dhcp.clone(),
                 ("PUT", "v4/dhcp/config/") => { for (k, x) in c.as_object().unwrap() { dhcp[k] = x.clone(); } json!({}) }
                 ("GET", "v4/lan/browser/pub/") => json!([{"primary_name": "tv", "active": true, "l2ident": {"id": "00:24:d4:7e:00:4c"}, "l3connectivities": [{"addr": "192.168.1.5", "af": "ipv4", "active": true}]}]),
+                ("GET", "latest/player/") => json!([{"id": 1, "mac": "00:24:d4:7e:00:4c", "device_model": "fbx7hd", "reachable": true, "api_available": true, "api_version": "6.0"}]),
+                ("GET", "latest/player/1/api/v6/status/") => json!({"power_state": "standby"}),
+                ("GET", "latest/repeater/") => json!([{"id": 2, "name": "Étage", "connection": "connected", "main_mac": "02:00:00:00:00:02", "model": "fbxwmr-r1", "ip": {"v4": "192.168.1.6"}, "backhaul": [{"type": "wifi", "band": "5g", "signal": -58, "best": true}]}]),
+                ("GET", "latest/repeater/2/host/") => json!([{"l2ident": {"id": "00:24:d4:7e:00:4c"}, "access_point": {"connectivity_type": "wifi", "wifi_information": {"band": "2d4g", "signal": -61}}}]),
                 ("GET", _) => json!({}),
                 _ => return (404, "{}".into()),
             };
@@ -302,5 +357,8 @@ mod tests {
         assert!(e.avertissements.is_empty(), "{:?}", e.avertissements);
         assert_eq!((e.regles.len(), e.regles[0].dest.as_str(), e.regles[0].port_ext.as_str(), e.regles[0].active), (2, "192.168.1.5:6000-6002", "5000-5002", false));
         assert_eq!((e.clients[0].nom.as_str(), e.clients[0].ip.as_str(), e.clients[0].mac.as_str()), ("tv", "192.168.1.5", "00:24:D4:7E:00:4C"));
+        let (tv, r) = (&e.clients[0], &e.clients[1]);
+        assert_eq!((tv.role(), tv.detail("État"), tv.borne.as_str(), tv.lien.as_str(), tv.signal), (Role::Decodeur, "En veille", r.mac.as_str(), "Wi-Fi 2,4", Some(-61)));
+        assert_eq!((r.role(), r.nom.as_str(), r.signal, r.detail("Appareils connectés")), (Role::Repeteur, "Étage", Some(-58), "1"));
     }
 }

@@ -11,6 +11,7 @@ type Attributs = Vec<(String, String)>;
 fn valeur(a: &Attributs, k: &str) -> String { a.iter().find(|x| x.0 == k).map(|x| x.1.clone()).unwrap_or_default() }
 
 /// (attributs de la réponse, attributs de ses enfants), ou (code d'erreur, message).
+/// Certaines listes n'ont pas de balise autour : leurs éléments sont alors rendus tels quels.
 fn decoder(xml: &str) -> Result<(Attributs, Vec<Attributs>), (u32, String)> {
     let d = roxmltree::Document::parse(xml).map_err(|_| (0, tr("réponse illisible", "unreadable answer").to_string()))?;
     let attributs = |n: roxmltree::Node| n.attributes().map(|a| (a.name().to_string(), a.value().to_string())).collect::<Attributs>();
@@ -19,7 +20,8 @@ fn decoder(xml: &str) -> Result<(Attributs, Vec<Attributs>), (u32, String)> {
         let a = premier.map(attributs).unwrap_or_default();
         return Err((valeur(&a, "code").parse().unwrap_or(0), valeur(&a, "msg")));
     }
-    Ok(premier.map(|n| (attributs(n), n.children().filter(|c| c.is_element()).map(attributs).collect())).unwrap_or_default())
+    let sous = |n: roxmltree::Node| n.children().filter(|c| c.is_element()).map(attributs).collect::<Vec<_>>();
+    Ok(premier.map(|n| (attributs(n), Some(sous(n)).filter(|l| !l.is_empty()).unwrap_or_else(|| sous(d.root_element())))).unwrap_or_default())
 }
 
 fn empreinte(jeton: &str, v: &str) -> String { hex(&hmac::<sha2::Sha256>(jeton.as_bytes(), hex(&<sha2::Sha256 as sha2::Digest>::digest(v.as_bytes())).as_bytes())) }
@@ -87,8 +89,21 @@ impl Routeur for Sfr {
             Err(x) => e.avertissements.push(x),
         }
         match self.prive("GET", "wlan.getClientList") {
-            Ok((_, l)) => e.clients = l.iter().map(|c| Client { mac: valeur(c, "mac_addr").to_uppercase(), ip: valeur(c, "ip_addr"), lien: "Wi-Fi".into(), actif: true, ..Default::default() }).collect(),
+            Ok((_, l)) => e.clients = l.iter().filter(|c| !valeur(c, "mac_addr").is_empty()).map(|c| Client { mac: valeur(c, "mac_addr").to_uppercase(), ip: valeur(c, "ip_addr"), lien: "Wi-Fi".into(), actif: true, ..Default::default() }).collect(),
             Err(x) => e.avertissements.push(x),
+        }
+        // Liste complète, avec les noms et le câble ; les anciennes box ne donnent que le Wi-Fi.
+        if let Ok((_, l)) = self.prive("GET", "lan.getHostsList") {
+            for h in l.iter().filter(|h| !valeur(h, "mac").is_empty()) {
+                let mac = valeur(h, "mac").to_uppercase();
+                let i = e.clients.iter().position(|c| c.mac == mac).unwrap_or_else(|| { e.clients.push(Client { mac, ..Default::default() }); e.clients.len() - 1 });
+                let c = &mut e.clients[i];
+                (c.nom, c.ip) = (valeur(h, "name"), valeur(h, "ip"));
+                c.actif |= valeur(h, "status") == "online";
+                let prise = valeur(h, "iface");
+                if c.lien.is_empty() { c.lien = if prise.starts_with("wlan") { "Wi-Fi".into() } else if let Some(n) = prise.strip_prefix("lan").filter(|n| !n.is_empty()) { format!("Câble {n}") } else { String::new() }; }
+                c.ajouter("Type", valeur(h, "type"));
+            }
         }
         Ok(())
     }
@@ -123,6 +138,7 @@ mod tests {
             else if !chemin.contains("token=kk") { refus }
             else if chemin.contains("wlan.disable") && verbe == "POST" { on = false; ok("") }
             else if chemin.contains("wlan.getInfo") { ok(&format!("<wlan active=\"{}\" channel=\"11\"><wl0 ssid=\"maison\" wpakey=\"CLE\" /></wlan>", if on { "on" } else { "off" })) }
+            else if chemin.contains("lan.getHostsList") { ok("<host type=\"stb\" name=\"Salon\" ip=\"192.168.1.30\" mac=\"01:02:03:04:05:0b\" iface=\"lan2\" status=\"online\" /><host type=\"pc\" name=\"portable\" ip=\"192.168.1.23\" mac=\"01:02:03:04:05:0a\" iface=\"wlan0\" status=\"online\" />") }
             else { ok("<wlan><client mac_addr=\"01:02:03:04:05:0a\" ip_addr=\"192.168.1.23\" /></wlan>") }
         }));
         let mut s = Sfr::new("127.0.0.1");
@@ -131,6 +147,7 @@ mod tests {
         s.connecter("secret").unwrap();
         let e = s.lire().unwrap();
         assert_eq!((e.wifi, e.radios[0].ssid.as_str(), e.clients[0].mac.as_str(), e.avertissements.len()), (Some(true), "maison", "01:02:03:04:05:0A", 0));
+        assert_eq!(e.clients.iter().map(|c| (c.nom.as_str(), c.lien.starts_with("Wi-Fi"), c.role())).collect::<Vec<_>>(), [("portable", true, Role::Appareil), ("Salon", false, Role::Decodeur)]);
         assert!(!format!("{e:?}").contains("CLE"));
         s.agir(&Action::Wifi(false)).unwrap();
         assert_eq!(s.lire().unwrap().wifi, Some(false));

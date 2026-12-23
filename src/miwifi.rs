@@ -211,10 +211,17 @@ impl MiWifi {
             if let Ok(v) = self.avec("xqnetwork/avaliable_channels", &[("wifiIndex", (i + 1).to_string())]) { e.radios[i].canaux = v["list"].as_array().into_iter().flatten().filter_map(|c| nombre(&c["c"])).filter(|c| *c > 0).map(|c| c as u32).collect(); }
         }
         match self.appel("misystem/devicelist") {
-            Ok(v) => e.clients = v["list"].as_array().into_iter().flatten().map(|c| Client {
+            Ok(v) => { e.clients = v["list"].as_array().into_iter().flatten().map(|c| Client {
                 nom: txt(&c["name"]), mac: txt(&c["mac"]).to_uppercase(), ip: txt(&c["ip"][0]["ip"]),
                 lien: match nombre(&c["type"]) { Some(0) => "Câble", Some(1) => "Wi-Fi 2.4", Some(2) => "Wi-Fi 5", _ => "" }.into(),
-                actif: true, ..Default::default() }).collect(),
+                actif: true, role: if nombre(&c["isap"]).unwrap_or(0) != 0 { Role::Repeteur } else { Role::Appareil }, ..Default::default() }).collect();
+                // Chaque appareil donne l'adresse de la borne maillée par laquelle il passe.
+                let bornes: Vec<String> = e.clients.iter().filter(|c| c.role == Role::Repeteur).map(|c| c.mac.clone()).collect();
+                for b in bornes {
+                    let l: Vec<String> = v["list"].as_array().into_iter().flatten().filter(|c| txt(&c["parent"]).eq_ignore_ascii_case(&b)).map(|c| txt(&c["mac"]).to_uppercase()).collect();
+                    crate::equipements::relier(&mut e.clients, &b, &l);
+                }
+            }
             Err(x) => e.avertissements.push(x),
         }
         if let Ok(v) = self.appel("misystem/router_name") { e.infos.insert(1, ("Nom".into(), txt(&v["name"]))); }
@@ -288,6 +295,7 @@ mod tests {
                 "misystem/router_name" => serde_json::json!({"code": 0, "name": "Mi", "locale": "Bureau"}),
                 "xqnetwork/wifi_detail_all" => serde_json::json!({"code": 0, "info": [{"ssid": "A", "password": "motdepasse", "channel": "0", "txpwr": "max", "bandwidth": "0", "hidden": "0", "status": "1", "channelInfo": {"channel": 3, "bandList": ["20", "40"]}}, {"ssid": "A", "channel": "36", "txpwr": "mid", "bandwidth": "80", "status": "1", "channelInfo": {"channel": 36, "bandList": ["20", "40", "80"]}}]}),
                 "xqnetwork/portforward" => serde_json::json!({"code": 0, "list": [{"name": "web", "proto": 1, "srcport": 8080, "destip": "192.168.31.5", "destport": 80}, {"name": "jeu", "proto": 3, "srcport": {"f": 100, "t": 110}, "destip": "192.168.31.6"}]}),
+                "misystem/devicelist" => serde_json::json!({"code": 0, "list": [{"mac": "02:00:00:00:00:02", "name": "Étage", "isap": 8, "parent": ""}, {"mac": "02:00:00:00:00:03", "name": "pc", "isap": 0, "parent": "02:00:00:00:00:02"}]}),
                 "xqnetwork/dmz" => serde_json::json!({"code": 0, "status": 1, "ip": "192.168.31.9"}),
                 "xqsystem/upnp" => serde_json::json!({"code": 0, "status": 1}),
                 "xqnetwork/macbind_info" => serde_json::json!({"code": 0, "list": [{"mac": "aa:bb:cc:dd:ee:01", "ip": "192.168.31.20"}]}),
@@ -310,6 +318,7 @@ mod tests {
         assert_eq!((e.voyants, e.plage_dhcp.as_str(), e.reservations[0].mac.as_str()), (Some(true), "192.168.31.5 à 192.168.31.254", "AA:BB:CC:DD:EE:01"));
         assert_eq!(e.regles.iter().map(|r| (r.id.as_str(), r.dest.as_str())).collect::<Vec<_>>(), [("8080 TCP", "192.168.31.5:80"), ("100-110 TCP,UDP", "192.168.31.6:100-110")]);
         assert!(e.parefeu.is_some_and(|p| p.upnp && p.dmz.as_deref() == Some("192.168.31.9")));
+        assert_eq!(e.clients.iter().map(|c| (c.role(), c.borne.as_str())).collect::<Vec<_>>(), [(Role::Repeteur, ""), (Role::Appareil, "02:00:00:00:00:02")]);
         assert!(e.radios[0].largeurs.is_empty() && e.radios[1].largeurs == ["0", "20", "40", "80"]);
         recu.lock().unwrap().clear();
         let n = |ext: &str, int: &str| Action::AjouterRegle(NouvelleRegle { nom: "n".into(), proto: "UDP".into(), ext: ext.into(), int: int.into(), ip: "192.168.31.7".into() });

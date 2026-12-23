@@ -82,6 +82,8 @@ The screenshots below show a fictitious network.
 | Ethernet ports: speed, live traffic | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
 | Call log (read-only) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Router name | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| TV boxes: link, signal, status | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ ¹⁰ | ❌ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi repeaters and their devices | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Services, router log, time zone | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Indicator lights | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -96,6 +98,7 @@ The screenshots below show a fictitious network.
 7. Depending on the model.
 8. All ports counted together.
 9. Formats taken from a Wi-Fi 7 Bbox (F@st5696b). Settings have not been tried on a real one yet.
+10. Recognised by their type or name; the router does not say whether they are on or on standby.
 
 **Known limitations**
 
@@ -105,6 +108,7 @@ The screenshots below show a fictitious network.
 - Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address. Wi-Fi repeaters appear on the map with their devices, read-only.
 - Ubiquiti: UniFi consoles, UniFi OS Server (port 11443) and standalone controller (port 8443), with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
 - Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
+- TV boxes and repeaters: read-only. The application sends no remote-control key and does not wake a TV box on standby. Only the detection of an Orange TV box by a Livebox 5 has been checked on real hardware; repeaters of other brands have only been tried on simulated routers.
 - The application asks for confirmation before any action that causes an interruption.
 
 ## Installation
@@ -118,7 +122,7 @@ Installation can cover the whole PC (default, requires an administrator account)
 
 On first launch, the **Find my routers** button detects the devices on the network. The desired routers can then be added and their credentials entered. The language follows Windows and can be changed in the settings.
 
-The application checks for a new version at startup and then every 6 hours, downloads it in the background and verifies its checksum. Data is always preserved. Installation depends on the initial choice:
+The application checks for a new version at startup and then every 6 hours, downloads it in the background and compares its checksum with the one from GitHub and the one in `SHA256SUMS.txt`. Data is always preserved. Installation depends on the initial choice:
 
 - **for the current user**: the update installs by itself when the application closes, or immediately with the button shown on the left;
 - **for the whole PC**: the button starts the installation, because Windows asks for an administrator's approval.

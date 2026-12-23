@@ -78,7 +78,7 @@ impl Livebox {
 
     #[cfg(debug_assertions)]
     pub fn brut(&mut self, service: &str, methode: &str, params: &str) -> Res<String> {
-        if !["get", "list"].iter().any(|m| methode.starts_with(m)) { return Err("lecture seule".into()); }
+        if methode != "topology" && !["get", "list"].iter().any(|m| methode.starts_with(m)) { return Err("lecture seule".into()); }
         Ok(self.appel(service, methode, serde_json::from_str(params).map_err(|e| e.to_string())?)?.to_string())
     }
 
@@ -176,7 +176,22 @@ impl Livebox {
         let bloques = self.bloques(e);
         match self.appel("Devices", "get", json!({"expression": APPAREILS})) {
             Ok(v) => e.clients = lire_clients(&v, &bloques),
-            Err(x) => e.avertissements.push(x),
+            Err(x) => { e.avertissements.push(x); return; }
+        }
+        self.decodeurs_et_repeteurs(e);
+    }
+
+    /// Facultatif : sans réponse, les appareils restent dans la liste comme avant.
+    fn decodeurs_et_repeteurs(&mut self, e: &mut Etat) {
+        for c in e.clients.iter_mut().filter(|c| c.actif && c.role() == Role::Decodeur && !c.ip.is_empty()) {
+            for (k, v) in crate::equipements::decodeur_orange(&c.ip) { c.ajouter(k, v); }
+        }
+        let bornes: Vec<String> = e.clients.iter().filter(|c| c.actif && c.role() == Role::Repeteur).map(|c| c.mac.clone()).collect();
+        for b in bornes {
+            let Ok(v) = self.appel(&format!("Devices.Device.{b}"), "topology", json!({"expression": "not logical", "flags": "no_actions"})) else { continue };
+            let mut l = vec![];
+            descendants(&v["status"], &mut l);
+            crate::equipements::relier(&mut e.clients, &b, &l);
         }
     }
 
@@ -406,10 +421,22 @@ pub(crate) fn date(v: &Value) -> String {
     format!("{:02}/{:02}/{} {:02}:{:02}", t[3], t[1], t[0], t[4], t[5])
 }
 
+/// Adresses MAC de tout ce qui est sous un appareil, dans l'arbre donné par la box.
+fn descendants(v: &Value, l: &mut Vec<String>) {
+    for n in v.as_array().into_iter().flatten() {
+        if let Some(m) = n["PhysAddress"].as_str().filter(|m| !m.is_empty()) { l.push(m.to_uppercase()); }
+        descendants(&n["Children"], l);
+    }
+}
+
 fn details(d: &Value) -> Vec<(String, String)> {
     let ips = |k: &str| d[k].as_array().into_iter().flatten().map(|a| txt(&a["Address"])).collect::<Vec<_>>().join("\n");
     let debit = |k: &str| nombre(&d[k]).filter(|n| *n > 0).map(|n| format!("{} Mbit/s", n / 1000)).unwrap_or_default();
-    [("Type", txt(&d["DeviceType"])), ("Fabricant", txt(&d["MACVendor"])),
+    // « PC_MLTV_WHD94 » : la référence du décodeur est à la fin.
+    let decodeur = txt(&d["Tags"]).split_whitespace().any(|t| t == "stb");
+    let modele = if decodeur { txt(&d["UserClassID"]).rsplit('_').next().unwrap_or("").to_string() } else { txt(&d["ModelName"]) };
+    let norme = Some(txt(&d["OperatingStandard"])).filter(|n| !n.is_empty()).map(|n| format!("802.11{n}")).unwrap_or_default();
+    [("Type", txt(&d["DeviceType"])), ("Modèle", modele), ("Fabricant", txt(&d["MACVendor"])), ("Logiciel", txt(&d["SoftwareVersion"])), ("Norme Wi-Fi", norme),
      ("Toutes les IPv4", ips("IPv4Address")), ("Adresses IPv6", ips("IPv6Address")),
      ("Première connexion", date(&d["FirstSeen"])), ("Dernière connexion", date(&d["LastConnection"])),
      ("Débit descendant", debit("LastDataDownlinkRate")), ("Débit montant", debit("LastDataUplinkRate"))]
@@ -644,6 +671,15 @@ mod tests {
         // eth4 est le lien interne vers la puce Wi-Fi.
         let m = json!({"eth": {"eth0": {"CurrentBitRate": 1000, "MaxBitRateSupported": 2500}, "eth1": {"CurrentBitRate": -1, "MaxBitRateSupported": 1000}, "eth4": {"CurrentBitRate": -1}}, "base": {"eth0": {"Flags": "eth up"}, "eth4": {"Flags": "eth wlanvap up"}}});
         assert_eq!(lire_prises(&m).into_iter().map(|(i, p)| (i, p.nom, p.branchee, p.max)).collect::<Vec<_>>(), [("eth0".into(), "Port 1".into(), true, 2500), ("eth1".to_string(), "Port 2".to_string(), false, 1000)]);
+    }
+    #[test]
+    fn decodeur_et_repeteur() {
+        let v = json!([{"PhysAddress": "02:00:00:00:00:02", "Children": [{"Children": [{"PhysAddress": "02:00:00:00:00:0a"}]}]}]);
+        let mut l = vec![];
+        descendants(&v, &mut l);
+        assert_eq!(l, ["02:00:00:00:00:02", "02:00:00:00:00:0A"]);
+        let d = Client { details: details(&json!({"DeviceType": "Set-top Box", "Tags": "lan stb wifi", "UserClassID": "PC_MLTV_WHD94", "OperatingStandard": "ac"})), ..Default::default() };
+        assert_eq!((d.role(), d.detail("Modèle"), d.detail("Norme Wi-Fi")), (Role::Decodeur, "WHD94", "802.11ac"));
     }
     #[test]
     fn noms_de_regles() {

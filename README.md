@@ -82,6 +82,8 @@ Les captures ci-dessous présentent un réseau fictif.
 | Ports Ethernet : vitesse, débit en direct | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
 | Journal des appels (lecture seule) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Nom du routeur | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Décodeurs TV : liaison, signal, état | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ ¹⁰ | ❌ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ |
+| Répéteurs Wi-Fi et leurs appareils | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Services, journal du routeur, fuseau horaire | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Voyants | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -96,6 +98,7 @@ Les captures ci-dessous présentent un réseau fictif.
 7. Selon les modèles.
 8. Toutes les prises comptées ensemble.
 9. Formats relevés sur une Bbox Wi-Fi 7 (F@st5696b). Les réglages n'ont pas encore été essayés sur une vraie box.
+10. Reconnus d'après leur type ou leur nom ; la box ne dit pas s'ils sont en marche ou en veille.
 
 **Limites connues**
 
@@ -105,6 +108,7 @@ Les captures ci-dessous présentent un réseau fictif.
 - Bbox : la connexion se fait en HTTPS, avec vérification du certificat ; un ancien modèle qui ne répondrait qu'en HTTP n'est pas géré. Le blocage d'Internet n'est pas proposé, car la box l'applique par un planning commun à plusieurs appareils. Un nouveau nom est conservé sur le PC, car l'enregistrer sur la box fixerait aussi l'adresse IP de l'appareil. Les répéteurs Wi-Fi apparaissent sur la carte avec leurs appareils, en lecture seule.
 - Ubiquiti : consoles UniFi, UniFi OS Server (port 11443) et contrôleur seul (port 8443), avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
 - Téléphone : l'application affiche seulement le journal des appels et l'état de la ligne. Elle ne contient aucune commande pour appeler, faire sonner ou effacer un appel.
+- Décodeurs TV et répéteurs : en lecture seule. L'application n'envoie aucune touche de télécommande et ne réveille pas un décodeur en veille. Seule la reconnaissance d'un décodeur Orange par une Livebox 5 a été vérifiée sur du matériel réel ; les répéteurs des autres marques n'ont été essayés que sur des routeurs simulés.
 - L'application demande une confirmation avant toute action entraînant une coupure.
 
 ## Installation
@@ -118,7 +122,7 @@ L'installation peut concerner tout le PC (par défaut, avec un compte administra
 
 Au premier lancement, le bouton **Chercher mes routeurs** détecte les appareils du réseau. Il reste à ajouter les routeurs souhaités et à saisir leurs identifiants. La langue suit celle de Windows et peut être modifiée dans les paramètres.
 
-L'application recherche une nouvelle version au démarrage puis toutes les 6 heures, la télécharge en arrière-plan et vérifie son empreinte. Les données sont toujours conservées. L'installation dépend du choix fait au départ :
+L'application recherche une nouvelle version au démarrage puis toutes les 6 heures, la télécharge en arrière-plan et compare son empreinte à celle de GitHub et à celle du fichier `SHA256SUMS.txt`. Les données sont toujours conservées. L'installation dépend du choix fait au départ :
 
 - **pour l'utilisateur actuel** : la mise à jour s'installe seule à la fermeture de l'application, ou immédiatement avec le bouton affiché à gauche ;
 - **pour tout le PC** : le bouton lance l'installation, car Windows demande l'accord d'un administrateur.

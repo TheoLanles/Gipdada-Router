@@ -34,6 +34,25 @@ fn regles(liste: &str) -> Vec<(usize, Regle)> {
     }).collect()
 }
 
+/// Bornes AiMesh : le premier de la liste est le routeur lui-même.
+fn aimesh(noeuds: &Value, liste: &Value, clients: &mut Vec<Client>) {
+    for n in noeuds.as_array().into_iter().flatten().skip(1) {
+        let mac = txt(&n["mac"]).to_uppercase();
+        if mac.is_empty() { continue; }
+        if !clients.iter().any(|c| c.mac == mac) { clients.push(Client { mac: mac.clone(), ip: txt(&n["ip"]), ..Default::default() }); }
+        let Some(c) = clients.iter_mut().find(|c| c.mac == mac) else { continue };
+        (c.actif, c.role) = (nombre(&n["online"]) == Some(1), Role::Repeteur);
+        let modele = [txt(&n["ui_model_name"]), txt(&n["model_name"]), txt(&n["product_id"])].into_iter().find(|m| !m.is_empty()).unwrap_or_default();
+        if c.nom.is_empty() { c.nom = Some(txt(&n["alias"])).filter(|a| !a.is_empty() && !a.eq_ignore_ascii_case(&mac)).unwrap_or_else(|| modele.clone()); }
+        c.ajouter("Modèle", modele);
+        c.ajouter("Logiciel", txt(&n["fwver"]));
+        // Une borne a une adresse par bande : l'appareil donne celle à laquelle il est relié.
+        let siennes: Vec<String> = n.as_object().into_iter().flatten().filter(|(k, _)| *k == "mac" || (k.starts_with("ap") && !k.contains("ssid"))).map(|x| txt(x.1).to_uppercase()).filter(|m| !m.is_empty()).collect();
+        let enfants: Vec<String> = liste.as_object().into_iter().flatten().filter(|(_, c)| siennes.contains(&txt(&c["amesh_papMac"]).to_uppercase())).map(|x| x.0.to_uppercase()).collect();
+        crate::equipements::relier(clients, &mac, &enfants);
+    }
+}
+
 impl Asus {
     pub fn new(ip: &str) -> Self { Self { http: agent(), base: format!("http://{ip}"), jeton: String::new(), nom: "admin".into(), mdp: String::new() } }
 
@@ -120,6 +139,7 @@ impl Asus {
             },
             Err(x) => e.avertissements.push(x),
         }
+        if let (Ok(n), Ok(l)) = (self.appel("appGet.cgi", "hook=get_cfg_clientlist()"), self.appel("appGet.cgi", "hook=get_clientlist()")) { aimesh(&n["get_cfg_clientlist"], &l["get_clientlist"], &mut e.clients); }
         Ok(e)
     }
 
@@ -193,6 +213,15 @@ impl Routeur for Asus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bornes_aimesh() {
+        let n = serde_json::json!([{"mac": "02:00:00:00:00:01"}, {"mac": "02:00:00:00:00:02", "alias": "Étage", "ui_model_name": "RT-AX58U", "fwver": "3.0", "online": "1", "ap5g": "02:00:00:00:00:F2"}]);
+        let l = serde_json::json!({"02:00:00:00:00:03": {"amesh_papMac": "02:00:00:00:00:f2"}, "maclist": []});
+        let mut c = vec![Client { mac: "02:00:00:00:00:03".into(), actif: true, ..Default::default() }];
+        aimesh(&n, &l, &mut c);
+        assert_eq!((c.len(), c[0].borne.as_str(), c[1].nom.as_str(), c[1].role(), c[1].detail("Modèle"), c[1].detail("Appareils connectés")), (2, "02:00:00:00:00:02", "Étage", Role::Repeteur, "RT-AX58U", "1"));
+    }
     use crate::modele::essais::serveur;
 
     #[test]

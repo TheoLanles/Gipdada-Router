@@ -4,6 +4,10 @@ use serde_json::Value;
 
 pub type Res<T> = Result<T, String>;
 
+/// Ce qu'est un appareil pour le réseau.
+#[derive(Clone, Copy, PartialEq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Role { #[default] Appareil, Decodeur, Repeteur }
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Client {
@@ -18,6 +22,8 @@ pub struct Client {
     pub details: Vec<(String, String)>,
     /// Adresse MAC du répéteur par lequel il passe. Vide : relié à la box, ou inconnu.
     pub borne: String,
+    /// Dit par le routeur ; sinon `role()` le devine.
+    pub role: Role,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

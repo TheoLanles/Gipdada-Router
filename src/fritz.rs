@@ -3,6 +3,7 @@ use crate::langue::{f, tr};
 use crate::modele::*;
 use crate::upnp::{champs, enveloppe, services};
 use md5::Digest;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub struct Fritz { http: ureq::Agent, base: String, nom: String, mdp: String, services: Vec<(String, String)>, defi: Option<Defi> }
@@ -38,6 +39,40 @@ fn appareils(xml: &str) -> Vec<Client> {
         Some(Client { nom: [v("X_AVM-DE_FriendlyName"), v("HostName")].into_iter().find(|x| !x.is_empty()).unwrap_or_default(), ip: v("IPAddress"), actif, bloque: v("X_AVM-DE_Disallow") == "1" || v("X_AVM-DE_WANAccess") == "denied",
             lien: match v("InterfaceType").as_str() { "802.11" => "Wi-Fi", "Ethernet" => "Câble", _ => "" }.into(), mac, ..Default::default() })
     }).collect()
+}
+
+/// Réseau maillé : les répéteurs, et par lequel passe chaque appareil.
+fn maillage(v: &Value, clients: &mut Vec<Client>) {
+    let liste = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let mac = |v: &Value| txt(v).to_uppercase();
+    let bande = |i: &Value| { let n = txt(&i["name"]); if n.contains("2G") { "Wi-Fi 2,4" } else if n.contains("5G") { "Wi-Fi 5" } else if n.contains("6G") { "Wi-Fi 6" } else { "Wi-Fi" } };
+    let noeuds = liste(&v["nodes"]);
+    // Prise ou radio → (son appareil, elle-même).
+    let bouts: std::collections::HashMap<String, (usize, Value)> = noeuds.iter().enumerate().flat_map(|(n, x)| liste(&x["node_interfaces"]).into_iter().map(move |i| (txt(&i["uid"]), (n, i)))).collect();
+    let repeteur = |n: &Value| n["is_meshed"] == true && n["mesh_role"] == "slave";
+    let macs = |n: &Value| -> Vec<String> { std::iter::once(mac(&n["device_mac_address"])).chain(liste(&n["node_interfaces"]).iter().map(|i| mac(&i["mac_address"]))).filter(|m| !m.is_empty()).collect() };
+    // Adresse sous laquelle chaque nœud est dans la liste des appareils.
+    let mut connus: Vec<Option<String>> = noeuds.iter().map(|n| macs(n).into_iter().find(|m| clients.iter().any(|c| c.mac == *m))).collect();
+    for (i, n) in noeuds.iter().enumerate().filter(|x| repeteur(x.1)) {
+        if connus[i].is_none() { if let Some(m) = macs(n).first() { clients.push(Client { nom: txt(&n["device_name"]), mac: m.clone(), actif: true, ..Default::default() }); connus[i] = Some(m.clone()); } }
+        if let Some(c) = clients.iter_mut().find(|c| Some(&c.mac) == connus[i].as_ref()) { c.role = Role::Repeteur; c.ajouter("Modèle", txt(&n["device_model"])); c.ajouter("Logiciel", txt(&n["device_firmware_version"])); }
+    }
+    let mut enfants: Vec<Vec<String>> = vec![vec![]; noeuds.len()];
+    for (i, n) in noeuds.iter().enumerate().filter(|x| x.1["is_meshed"] != true || repeteur(x.1)) {
+        let Some(c) = connus[i].as_ref().and_then(|m| clients.iter_mut().find(|c| c.mac == *m)) else { continue };
+        for la in liste(&n["node_interfaces"]) { for l in liste(&la["node_links"]).iter().filter(|l| l["state"] == "CONNECTED") {
+            let Some((j, en_face)) = ["node_interface_1_uid", "node_interface_2_uid"].iter().filter_map(|k| bouts.get(&txt(&l[*k]))).find(|b| b.0 != i) else { continue };
+            // Un répéteur a aussi des liens vers ses propres appareils : seul compte celui qui monte.
+            if noeuds[*j]["is_meshed"] != true { continue; }
+            if repeteur(&noeuds[*j]) { enfants[*j].push(c.mac.clone()); }
+            if l["type"] == "WLAN" {
+                c.lien = bande(en_face).into();
+                c.signal = nombre(&l["rx_rcpi"]).filter(|s| *s < 0);
+                if let Some(d) = nombre(&l["cur_data_rate_rx"]).filter(|d| *d >= 1000) { c.ajouter("Débit de la liaison", debit((d / 1000) as u32)); }
+            }
+        } }
+    }
+    for (i, l) in enfants.iter().enumerate() { if let (true, Some(m)) = (repeteur(&noeuds[i]), &connus[i]) { crate::equipements::relier(clients, m, l); } }
 }
 
 impl Fritz {
@@ -142,6 +177,10 @@ impl Fritz {
         let c = self.commande("Hosts", "X_AVM-DE_GetHostListPath", &[])?.remove("NewX_AVM-DE_HostListPath").filter(|c| c.starts_with('/')).ok_or(tr("Liste des appareils indisponible : mets à jour la FRITZ!Box", "Device list unavailable: update the FRITZ!Box"))?;
         let (_, x) = self.demande("GET", &format!("{}{c}", self.base), None)?;
         e.clients = appareils(&x);
+        // Facultatif : absent sans réseau maillé, ou quand la box est elle-même un répéteur.
+        if let Some(c) = self.commande("Hosts", "X_AVM-DE_GetMeshListPath", &[]).ok().and_then(|mut r| r.remove("NewX_AVM-DE_MeshListPath")).filter(|c| c.starts_with('/')) {
+            if let Some(v) = self.demande("GET", &format!("{}{c}", self.base), None).ok().and_then(|r| serde_json::from_str(&r.1).ok()) { maillage(&v, &mut e.clients); }
+        }
         Ok(())
     }
 
@@ -233,6 +272,22 @@ impl Routeur for Fritz {
 mod tests {
     use super::*;
     use crate::modele::essais::serveur;
+
+    #[test]
+    fn reseau_maille() {
+        let i = |uid: &str, nom: &str, mac: &str, liens: Value| serde_json::json!({"uid": uid, "name": nom, "mac_address": mac, "node_links": liens});
+        let l = |a: &str, b: &str| serde_json::json!({"type": "WLAN", "state": "CONNECTED", "node_interface_1_uid": a, "node_interface_2_uid": b, "cur_data_rate_rx": 866000, "rx_rcpi": -52});
+        let v = serde_json::json!({"nodes": [
+            {"device_name": "box", "device_mac_address": "02:00:00:00:00:01", "is_meshed": true, "mesh_role": "master", "node_interfaces": [i("b", "AP:5G:0", "02:00:00:00:00:01", serde_json::json!([l("b", "r1")]))]},
+            {"device_name": "Étage", "device_model": "FRITZ!Repeater 1200", "device_mac_address": "02:00:00:00:00:02", "is_meshed": true, "mesh_role": "slave", "node_interfaces": [i("r1", "UPLINK:5G:0", "02:00:00:00:00:12", serde_json::json!([l("b", "r1")])), i("r2", "AP:2G:0", "02:00:00:00:00:02", serde_json::json!([l("r2", "p")]))]},
+            {"device_name": "pc", "device_mac_address": "02:00:00:00:00:03", "is_meshed": false, "mesh_role": "unknown", "node_interfaces": [i("p", "WLAN", "02:00:00:00:00:03", serde_json::json!([l("r2", "p")]))]}]});
+        let mut c = vec![Client { nom: "pc".into(), mac: "02:00:00:00:00:03".into(), actif: true, ..Default::default() }];
+        maillage(&v, &mut c);
+        assert_eq!((c[0].borne.as_str(), c[0].lien.as_str(), c[0].signal, c[0].detail("Borne Wi-Fi")), (c[1].mac.as_str(), "Wi-Fi 2,4", Some(-52), "Étage"));
+        assert_eq!((c.len(), c[1].role(), c[1].lien.as_str(), c[1].detail("Modèle"), c[1].detail("Appareils connectés")), (2, Role::Repeteur, "Wi-Fi 5", "FRITZ!Repeater 1200", "1"));
+        maillage(&Value::Null, &mut c);
+        assert_eq!(c.len(), 2);
+    }
 
     #[test]
     fn preuve_du_mot_de_passe() {

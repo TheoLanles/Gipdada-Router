@@ -1,8 +1,13 @@
 # Changelog
 
-## Non publié
+## 0.6.9
 
-- Textes de l'application raccourcis et clarifiés, en français et en anglais.
+- Textes de l'application plus courts et plus clairs, en français et en anglais, contribution de [TheoLanles](https://github.com/TheoLanles) ([#5](https://github.com/stevSTANY/Gipdada-Router/pull/5)).
+- Résumé d'un routeur : nouvelle liste des décodeurs TV et des répéteurs Wi-Fi, avec la liaison, le signal et l'état. La fiche ajoute le modèle et la norme Wi-Fi quand le routeur les donne. Lecture seule : aucune touche n'est envoyée au décodeur, et un décodeur en veille n'est pas réveillé.
+- Décodeurs TV : Livebox et Freebox (en marche ou en veille), Bbox et box SFR (d'après leur type ou leur nom).
+- Répéteurs et bornes Wi-Fi : Livebox, Freebox, FRITZ!Box, ASUS AiMesh, Xiaomi et UniFi, en plus de la Bbox. La carte du réseau place sous chacun les appareils qui passent par lui. Essayé sur des routeurs simulés seulement, sauf le décodeur de la Livebox.
+- Box SFR : les appareils branchés par câble et les noms apparaissent, quand la box les donne.
+- Mises à jour : le fichier `SHA256SUMS.txt` est aussi téléchargé, et son empreinte doit être celle de l'installateur, sinon rien n'est installé.
 
 ## 0.6.8
 
