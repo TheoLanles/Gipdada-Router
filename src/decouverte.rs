@@ -42,7 +42,9 @@ impl Recherche {
                 let (tx, suivant, reveiller, adresses) = (tx.clone(), suivant.clone(), reveiller.clone(), adresses.clone());
                 thread::spawn(move || loop {
                     let Some(&ip) = adresses.get(suivant.fetch_add(1, Ordering::Relaxed)) else { return };
-                    if TcpStream::connect_timeout(&SocketAddr::from((ip, 80)), Duration::from_millis(900)).is_ok() {
+                    // Un UniFi installé sur un PC n'a que 11443 ou 8443. Ensemble, pour ne pas allonger la recherche.
+                    let ouvert = thread::scope(|s| [80, 11443, 8443].map(|p| s.spawn(move || TcpStream::connect_timeout(&SocketAddr::from((ip, p)), Duration::from_millis(900)).is_ok())).into_iter().any(|t| t.join().unwrap_or(false)));
+                    if ouvert {
                         if let Some(t) = reconnaitre(&ip.to_string()) { let _ = tx.send(Evt::Trouve(t)); }
                     }
                     if tx.send(Evt::Avance).is_err() { return; }
@@ -116,7 +118,7 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
         let _ = r.into_reader().take(60_000).read_to_end(&mut b);
         Some((entetes, String::from_utf8_lossy(&b).into_owned()))
     };
-    // Une console UniFi ne parle qu'en HTTPS ; un contrôleur UniFi seul n'a rien sur le port 80.
+    // Une console UniFi ne parle qu'en HTTPS ; UniFi installé sur un PC n'a rien sur le port 80.
     let accueil = page("/");
     if accueil.as_ref().is_none_or(|p| p.0.contains("location: https://")) {
         if let Some(n) = crate::unifi::identite(ip) { return Some(Trouve { ip: ip.into(), genre: Some("unifi"), nom: "Ubiquiti UniFi".into(), detail: format!("{n}, {}", neuf()) }); }
