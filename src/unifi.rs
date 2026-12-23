@@ -172,7 +172,8 @@ impl UniFi {
             let borne = bornes.iter().find(|b| b.0 == txt(&c["ap_mac"])).map(|b| b.1.clone()).unwrap_or_default();
             e.clients.push(Client { nom: [txt(&c["name"]), txt(&c["hostname"])].into_iter().find(|n| !n.is_empty()).unwrap_or_default(), ip: [txt(&c["ip"]), txt(&c["last_ip"]), txt(&c["fixed_ip"])].into_iter().find(|n| !n.is_empty()).unwrap_or_default(),
                 lien: if sans { format!("Wi-Fi {}", bande(&txt(&c["radio"]))).trim_end().into() } else if actif { "Câble".into() } else { String::new() }, signal: nombre(&c["signal"]).filter(|s| sans && *s < 0), actif, bloque: c["blocked"] == true,
-                details: [("Fabricant", txt(&c["oui"])), ("Borne Wi-Fi", borne), ("Réseau", txt(&c["network"]))].into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), mac });
+                details: [("Fabricant", txt(&c["oui"])), ("Borne Wi-Fi", borne), ("Réseau", txt(&c["network"]))].into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), mac,
+                ..Default::default() });
         }
 
         if e.principal {

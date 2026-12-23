@@ -169,7 +169,8 @@ impl Freebox {
             let (lien, signal) = ondes.get(&mac).cloned().unwrap_or((if h["active"] == true { "Câble".into() } else { String::new() }, None));
             let details = [("Fabricant", txt(&h["vendor_name"])), ("Type", txt(&h["host_type"])), ("Adresses IPv6", ips("ipv6").into_iter().map(|x| x.1).collect::<Vec<_>>().join("\n"))];
             e.clients.push(Client { nom: txt(&h["primary_name"]), ip: v4.iter().find(|x| x.0).or(v4.first()).map(|x| x.1.clone()).unwrap_or_default(), bloque: bloques.contains(&mac), lien, signal, actif: h["active"] == true,
-                details: details.into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), mac });
+                details: details.into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), mac,
+                ..Default::default() });
         }
         Ok(())
     }

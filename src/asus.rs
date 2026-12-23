@@ -115,7 +115,8 @@ impl Asus {
             Ok(l) => for (mac, c) in l["get_clientlist"].as_object().into_iter().flatten().filter(|(k, _)| k.split(':').count() == 6) {
                 let (mac, voie) = (mac.to_uppercase(), nombre(&c["isWL"]).unwrap_or(0));
                 e.clients.push(Client { nom: [txt(&c["nickName"]), txt(&c["name"])].into_iter().find(|n| !n.is_empty()).unwrap_or_default(), ip: txt(&c["ip"]), lien: match voie { 0 => "Câble", 1 => "Wi-Fi 2.4", 4 => "Wi-Fi 6", _ => "Wi-Fi 5" }.into(),
-                    signal: nombre(&c["rssi"]).filter(|s| *s < 0 && voie > 0), actif: txt(&c["isOnline"]) == "1", bloque: bloques.contains(&mac), details: Some(txt(&c["vendor"])).filter(|x| !x.is_empty()).map(|x| ("Fabricant".into(), x)).into_iter().collect(), mac });
+                    signal: nombre(&c["rssi"]).filter(|s| *s < 0 && voie > 0), actif: txt(&c["isOnline"]) == "1", bloque: bloques.contains(&mac), details: Some(txt(&c["vendor"])).filter(|x| !x.is_empty()).map(|x| ("Fabricant".into(), x)).into_iter().collect(), mac,
+                    ..Default::default() });
             },
             Err(x) => e.avertissements.push(x),
         }

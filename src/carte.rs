@@ -20,10 +20,18 @@ impl Noeud {
     fn actifs(&self) -> usize { self.replie.unwrap_or_else(|| self.groupes.iter().map(|g| g.clients.iter().filter(|c| c.actif).count()).sum()) }
 }
 
+/// Genre d'un répéteur que l'app ne pilote pas : la box le voit, avec les appareils qui passent par lui.
+pub const REPETEUR: &str = "repeteur";
+
+/// (répéteur, ses appareils), d'après ce que dit la box.
+pub fn repeteurs(clients: &[Client]) -> Vec<(Client, Vec<Client>)> {
+    clients.iter().filter(|r| r.actif && !r.mac.is_empty() && !r.ip.is_empty()).map(|r| (r.clone(), clients.iter().filter(|c| c.borne == r.mac).cloned().collect::<Vec<_>>())).filter(|r| !r.1.is_empty()).collect()
+}
+
 /// Carte d'un seul routeur : les routeurs secondaires reliés à lui restent, sans le détail de leurs appareils.
 pub fn replier(mut l: Vec<Noeud>) -> Vec<Noeud> {
     l.truncate(1);
-    for n in l.iter_mut().flat_map(|n| &mut n.groupes).flat_map(|g| &mut g.noeuds) { n.replie = Some(n.actifs()); n.groupes.clear(); }
+    for n in l.iter_mut().flat_map(|n| &mut n.groupes).flat_map(|g| &mut g.noeuds).filter(|n| n.genre != REPETEUR) { n.replie = Some(n.actifs()); n.groupes.clear(); }
     l
 }
 
@@ -259,6 +267,18 @@ mod tests {
         let b = &seule[0].groupes[1].noeuds[0];
         assert_eq!((vus(&seule[0]), b.id.as_str(), b.groupes.len(), b.replie), (vus(&n[0]), "borne", 0, Some(2)));
         assert_eq!(vus(&organiser(&l, true)[0]).last().unwrap(), &("Liaison inconnue".to_string(), vec!["eteint".to_string()]));
+    }
+
+    #[test]
+    fn repeteur_avec_ses_appareils() {
+        let box_ = vec![c("rep", "10.0.0.2", "R", "Wi-Fi 6", true), Client { borne: "R".into(), ..c("tel", "10.0.0.6", "T", "Wi-Fi 5", true) }, c("pc", "10.0.0.5", "P", "Câble", true)];
+        let r = repeteurs(&box_);
+        assert_eq!((r.len(), r[0].0.nom.as_str(), r[0].1.len()), (1, "rep", 1));
+        let l = [Source { id: "box", genre: "bbox", nom: "box", ip: "10.0.0.1", couleur: Color32::GREEN, clients: box_.clone() }, Source { id: "R", genre: REPETEUR, nom: "rep", ip: "10.0.0.2", couleur: Color32::GREEN, clients: r[0].1.clone() }];
+        // Même sur la carte de la box seule, ses appareils restent visibles.
+        let n = replier(organiser(&l, false));
+        let g = n[0].groupes.iter().find(|g| g.lien == "Wi-Fi 6 GHz").unwrap();
+        assert_eq!((n[0].groupes.len(), g.clients.len(), g.noeuds[0].id.as_str(), g.noeuds[0].groupes[0].clients[0].nom.as_str()), (2, 0, "R", "tel"));
     }
 
     #[test]

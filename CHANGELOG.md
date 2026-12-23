@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Bbox : répéteurs Wi-Fi. La carte du réseau les montre avec les appareils qui passent par eux ; la fiche d'un appareil donne le répéteur, le vrai signal, la norme et le débit de la liaison.
+
 ## 0.6.7
 
 - Mises à jour : elles se téléchargent en arrière-plan. Quand l'application est installée pour l'utilisateur seulement, elles s'installent ensuite toutes seules à sa fermeture. Quand elle est installée pour tout le PC, Windows exige un accord : le bouton à gauche lance l'installation.
