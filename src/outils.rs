@@ -5,7 +5,7 @@ use super::*;
 fn valeur(v: &str) -> String {
     match v {
         "" => "?".into(),
-        "auto" | "0" => tr("Automatique", "Automatic").into(),
+        "auto" | "0" | "Auto" | "-1" => tr("Automatique", "Automatic").into(),
         "max" => tr("Haute", "High").into(), "mid" => tr("Moyenne", "Medium").into(), "min" => tr("Basse", "Low").into(),
         // HE80 : Wi-Fi 6, 80 MHz.
         v => match v.find(|c: char| c.is_ascii_digit()) {
@@ -41,8 +41,10 @@ impl App {
     pub fn puissance_et_largeur(&mut self, ui: &mut egui::Ui, r: &Radio, libre: bool) {
         for (puissance, nom, actuel, l) in [(true, tr("Puissance", "Power"), &r.puissance, &r.puissances), (false, tr("Largeur", "Width"), &r.reglage_largeur, &r.largeurs)] {
             if l.is_empty() { continue; }
+            // La Livebox compte en pour cent de sa puissance.
+            let pourcent = self.fiches[self.courant()].c.genre == "livebox";
             // Un nombre seul : des dBm pour la puissance, des MHz pour la largeur.
-            let clair = |v: &str| match v.parse::<i32>() { Ok(n) if n > 0 || puissance => format!("{n} {}", if puissance { "dBm" } else { "MHz" }), _ => valeur(v) };
+            let clair = |v: &str| match v.parse::<i32>() { Ok(n) if n > 0 => format!("{n} {}", if !puissance { "MHz" } else if pourcent { "%" } else { "dBm" }), _ => valeur(v).replace("MHz", " MHz").replace("  ", " ") };
             let mut v = actuel.clone();
             ui.add_space(10.0);
             ui.label(RichText::new(nom).weak());

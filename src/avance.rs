@@ -50,7 +50,8 @@ impl App {
     pub fn ouvrir_reseau(&mut self, r: &Radio, e: &Etat) {
         let protege = r.cle.as_ref().is_none_or(|c| !c.0.is_empty());
         // Les autres bandes du même réseau changent avec, sauf si on les décoche.
-        let radios = e.radios.iter().filter(|x| !x.ssid.is_empty()).map(|x| Bande { id: x.id.clone(), nom: x.bande.replace("GHz", " GHz"), ssid: x.ssid.clone(), choisie: x.id == r.id || x.ssid == r.ssid }).collect();
+        // Le réseau invité se règle seul.
+        let radios = e.radios.iter().filter(|_| r.id != "invite").chain(e.reseau_invite.iter().filter(|_| r.id == "invite")).filter(|x| !x.ssid.is_empty()).map(|x| Bande { id: x.id.clone(), nom: x.bande.replace("GHz", " GHz"), ssid: x.ssid.clone(), choisie: x.id == r.id || x.ssid == r.ssid }).collect();
         self.avance.reseau = Some(Reseau { fiche: self.courant(), nom: r.ssid.clone(), cle: String::new(), protege, voir: false, radios });
     }
 
@@ -193,7 +194,9 @@ impl App {
 
     pub fn page_systeme(&mut self, ui: &mut egui::Ui, e: &Etat) {
         let libre = self.fiches[self.courant()].libre();
+        self.maj_routeur(ui, e);
         self.outils(ui, e, libre);
+        self.reglages_simples(ui, e, Onglet::Systeme);
         if let Some(s) = &e.sauvegarde {
             carte(ui, |ui| ui.horizontal(|ui| {
                 ui.vertical(|ui| {

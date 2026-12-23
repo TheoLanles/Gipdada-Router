@@ -22,9 +22,15 @@ impl Client {
         let (t, n) = (self.detail("Type").to_lowercase(), self.nom.to_lowercase());
         let tele = ["set-top", "stb", "décodeur", "decodeur"].iter().any(|m| t.contains(m)) || t.starts_with("freebox_player")
             || ["décodeur", "decodeur", "freebox player", "freebox-player", "bbox tv", "bbox-tv", "bboxtv"].iter().any(|m| n.contains(m)) || n.starts_with("stb");
-        let relais = t == "sah ap" || t.contains("répéteur") || t.contains("repeater");
+        let relais = (t.contains("répéteur") || t.contains("repeater")) && !autre_marque(&format!("{} {} {}", self.detail("Fabricant"), self.detail("Modèle"), self.nom));
         if tele { Role::Decodeur } else if relais { Role::Repeteur } else { Role::Appareil }
     }
+}
+
+/// Marques vendues à part : jamais le répéteur d'une box. Leur type, choisi à la main sur la box, ne compte pas.
+pub fn autre_marque(texte: &str) -> bool {
+    let t = texte.to_lowercase();
+    ["xiaomi", "miwifi", "beijing", "tp-link", "tplink", "mercusys", "netgear", "asus", "d-link", "dlink", "linksys", "belkin", "zyxel", "tenda", "huawei", "honor", "devolo", "strong", "ubiquiti", "unifi", "mikrotik", "routerboard", "google", "eero", "amazon", "avm", "fritz", "openwrt", "gl.inet", "cudy", "totolink", "aruba", "cisco", "synology", "wavlink", "comfast"].iter().any(|m| t.contains(m))
 }
 
 /// Note par quel répéteur passent des appareils. Aucun n'est pas affiché : une box ne voit pas toujours ce qu'il y a derrière un répéteur d'une autre marque.
@@ -102,7 +108,9 @@ mod tests {
     fn roles_devines() {
         let c = |nom: &str, t: &str| Client { nom: nom.into(), details: vec![("Type".into(), t.into())], ..Default::default() }.role();
         for (n, t) in [("Décodeur TV UHD", "Set-top Box"), ("x", "freebox_player"), ("STB8", ""), ("Bbox TV", "")] { assert_eq!(c(n, t), Role::Decodeur, "{n}"); }
-        for (n, t) in [("x", "SAH AP"), ("x", "Répéteur Wi-Fi")] { assert_eq!(c(n, t), Role::Repeteur); }
+        assert_eq!(c("x", "Répéteur Wi-Fi"), Role::Repeteur);
+        // Un autre routeur, étiqueté « répéteur » à la main sur la box, n'en est pas un de la box.
+        for (n, t) in [("MiWiFi-R4AC", "Répéteur Wi-Fi"), ("Archer TP-Link", "Repeater")] { assert_eq!(c(n, t), Role::Appareil, "{n}"); }
         for (n, t) in [("Samsung 65 Oled", "TV"), ("PC", "Desktop"), ("mistb", ""), ("x", "freebox_hdd")] { assert_eq!(c(n, t), Role::Appareil, "{n}"); }
     }
 

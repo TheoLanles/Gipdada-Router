@@ -7,14 +7,16 @@ use std::{collections::HashMap, thread::sleep, time::Duration};
 
 #[path = "openwrt_plus.rs"]
 mod plus;
+#[path = "openwrt_maj.rs"]
+mod maj;
 
-pub struct OpenWrt { voisins: Vec<Voisin>, journal: Vec<String>, http: ureq::Agent, ip: String, url: String, session: String, nom: String, mdp: String }
+pub struct OpenWrt { maj: MajRouteur, /** Service officiel de mise à jour. */ asu: String, voisins: Vec<Voisin>, journal: Vec<String>, http: ureq::Agent, ip: String, url: String, session: String, nom: String, mdp: String }
 
 const ANONYME: &str = "00000000000000000000000000000000";
 
 impl OpenWrt {
     pub fn new(ip: &str) -> Self {
-        Self { voisins: vec![], journal: vec![], http: agent(), ip: ip.into(), url: format!("http://{ip}/ubus"), session: String::new(), nom: "root".into(), mdp: String::new() }
+        Self { maj: MajRouteur::default(), asu: maj::SERVICE.into(), voisins: vec![], journal: vec![], http: agent(), ip: ip.into(), url: format!("http://{ip}/ubus"), session: String::new(), nom: "root".into(), mdp: String::new() }
     }
 
     /// Renvoie (code ubus, données). Le code 6 signifie « accès refusé ».
@@ -382,7 +384,9 @@ impl OpenWrt {
             }
             Err(x) => e.avertissements.push(x),
         }
+        e.maj = Some(self.etat_maj(txt(&b["release"]["version"])));
         self.lire_plus(&mut e, &i);
+        self.lire_reglages(&mut e, &i, &b, &reseaux);
         Ok(e)
     }
 }
@@ -395,7 +399,25 @@ impl Routeur for OpenWrt {
     fn lire_etape(&mut self, _: usize, e: &mut Etat) -> Res<()> { *e = self.tout()?; Ok(()) }
     fn lire_prises(&mut self) -> Res<Vec<Prise>> { self.les_prises() }
 
+    /// Une vraie modification : la règle garde sa place et son état, et OpenWrt revient seul en arrière si le routeur ne répond plus.
+    fn modifier_regle(&mut self, avant: &Regle, n: &NouvelleRegle) -> Res<String> {
+        let p = self.principal()?;
+        let pare = self.config("firewall")?;
+        let l: Vec<String> = redirections(&pare, &p).0.into_iter().filter(|r| r.1.id == avant.id).map(|r| r.0).collect();
+        let [s] = &l[..] else { return Err(if l.is_empty() { tr("Cette règle n'existe plus", "This rule no longer exists") } else { tr("Plusieurs règles identiques : modifie-les depuis LuCI", "Several identical rules: change them in LuCI") }.into()) };
+        let proto: Vec<String> = n.proto.split(',').map(str::to_lowercase).collect();
+        self.modifier("firewall", vec![("set", json!({"section": s, "values": {"name": n.nom.trim(), "proto": proto, "src_dport": n.ext.trim(), "dest_ip": n.ip.trim(), "dest_port": n.int.trim()}}))])?;
+        Ok(tr("Règle modifiée", "Rule changed").into())
+    }
+
     fn agir(&mut self, a: &Action) -> Res<String> {
+        match a {
+            Action::ChercherMaj => return self.chercher_maj(),
+            Action::MettreAJour(v) => return self.installer_maj(v),
+            Action::Regler(id, _) if id == "sauvegarde_pc" => return self.sauvegarder_pc(),
+            Action::Regler(id, v) => { self.regler(id, v)?; return Ok(tr("Changement appliqué et confirmé", "Change applied and confirmed").into()); }
+            _ => {}
+        }
         let replique = matches!(a, Action::Bloquer(..)) && !self.place()?.principal;
         if let Some(r) = self.agir_plus(a, replique) {
             r?;

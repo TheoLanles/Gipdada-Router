@@ -63,11 +63,19 @@ pub fn organiser(sources: &[Source], hors_ligne: bool) -> Vec<Noeud> {
     let routeur = |c: &Client| sources.iter().any(|s| !c.ip.is_empty() && s.ip == c.ip);
     let mut pris: HashSet<String> = HashSet::new();
     let mut chez: Vec<Vec<Client>> = bornes.iter().map(|_| vec![]).collect();
+    let switchs: Vec<Option<Derriere>> = bornes.iter().map(|b| (b.genre == "switch").then(|| derriere(b, racine))).collect();
+    // Deux switchs à la suite voient les mêmes appareils : le plus proche est celui dont le port en porte le moins.
+    let mieux = |i: usize, mac: &str| { let n = |s: &Option<Derriere>| s.as_ref().and_then(|s| s.macs.get(mac)).map_or(usize::MAX, |x| x.1); switchs.iter().enumerate().any(|(j, s)| j != i && n(s) < n(&switchs[i])) };
     // Le Wi-Fi d'abord : un appareil vu en câble par une borne peut être en Wi-Fi sur une autre.
     for sans_fil in [true, false] {
-        for (i, b) in bornes.iter().enumerate() {
+        // Un switch voit aussi les appareils des bornes branchées dessus : il passe après elles.
+        let ordre = bornes.iter().enumerate();
+        for (i, b) in ordre.clone().filter(|x| switchs[x.0].is_none()).chain(ordre.filter(|x| switchs[x.0].is_some())) {
             for c in b.clients.iter().filter(|c| c.actif && c.lien.starts_with("Wi-Fi") == sans_fil) {
                 let connu = racine.clients.iter().find(|x| x.mac == c.mac);
+                // En Wi-Fi sur la box : la borne l'aperçoit seulement par le câble qui les relie.
+                if !sans_fil && connu.is_some_and(|x| x.actif && x.lien.starts_with("Wi-Fi") && x.lien != c.lien && x.borne.is_empty()) { continue; }
+                if switchs[i].as_ref().is_some_and(|s| !s.macs.contains_key(&c.mac)) || switchs[i].is_some() && mieux(i, &c.mac) { continue; }
                 if c.mac.is_empty() || routeur(c) || connu.is_some_and(routeur) || !pris.insert(c.mac.clone()) { continue; }
                 let mut n = c.clone();
                 if let Some(x) = connu {
@@ -83,7 +91,18 @@ pub fn organiser(sources: &[Source], hors_ligne: bool) -> Vec<Noeud> {
     }
     let noeud = |s: &Source, note, l, b| Noeud { id: s.id.into(), genre: s.genre.into(), nom: s.nom.into(), ip: s.ip.into(), note, couleur: s.couleur, groupes: grouper(l, b), replie: None };
     let (mut dedans, mut dehors) = (vec![], vec![]);
-    for (b, c) in bornes.iter().zip(chez) {
+    // Une borne branchée sur un switch s'accroche au port du switch. Les switchs passent donc en dernier.
+    let mut sur_switch: Vec<Vec<(String, Noeud)>> = bornes.iter().map(|_| vec![]).collect();
+    let mut l: Vec<_> = bornes.iter().zip(chez).enumerate().collect();
+    l.sort_by_key(|x| switchs[x.0].is_some());
+    for (i, (b, c)) in l {
+        if let (Some(s), true) = (&switchs[i], ip_voisine(b.ip, racine.ip)) {
+            let lien = s.prise.clone().or_else(|| racine.clients.iter().find(|x| x.ip == b.ip).map(|x| x.lien.clone())).unwrap_or_default();
+            dedans.push((joli(&lien), noeud(b, "", c, std::mem::take(&mut sur_switch[i]))));
+            continue;
+        }
+        let port = racine.clients.iter().find(|x| x.ip == b.ip && !x.mac.is_empty()).and_then(|x| switchs.iter().enumerate().filter_map(|(j, s)| Some((j, s.as_ref()?.macs.get(&x.mac)?))).min_by_key(|x| x.1 .1));
+        if let Some((j, (p, _))) = port { sur_switch[j].push((joli(p), noeud(b, "", c, vec![]))); continue; }
         let vu = racine.clients.iter().find(|x| x.ip == b.ip);
         if let Some(x) = vu.filter(|x| !x.lien.is_empty()) { dedans.push((joli(&x.lien), noeud(b, "", c, vec![]))); }
         else if vu.is_none() && !ip_voisine(b.ip, racine.ip) { dehors.push(noeud(b, tr("autre réseau, pas vu par la box", "other network, not seen by the router"), c, vec![])); }
@@ -94,6 +113,27 @@ pub fn organiser(sources: &[Source], hors_ligne: bool) -> Vec<Noeud> {
     let mut l = vec![noeud(racine, "", reste, dedans)];
     l.append(&mut dehors);
     l
+}
+
+/// Ce qui est vraiment branché derrière un switch : adresse → (port, nombre d'appareils sur ce port). Et la prise de la box où il est.
+struct Derriere { macs: std::collections::HashMap<String, (String, usize)>, prise: Option<String> }
+
+/// Un switch voit tout le réseau : par le port qui remonte à la box lui arrivent aussi les appareils des autres prises et du Wi-Fi.
+fn derriere(b: &Source, box_: &Source) -> Derriere {
+    use std::collections::BTreeMap;
+    let chez_box = |c: &Client| box_.clients.iter().find(|x| x.mac == c.mac && x.actif && !x.lien.is_empty() && x.borne.is_empty()).map(|x| x.lien.as_str());
+    let l: Vec<&Client> = b.clients.iter().filter(|c| c.actif && !c.mac.is_empty()).collect();
+    // Sa prise sur la box : celle que dit la box, sinon celle qui revient sur le plus de ports du switch.
+    let mut ports: BTreeMap<&str, HashSet<&str>> = BTreeMap::new();
+    for c in &l { if let Some(p) = chez_box(c).filter(|p| p.starts_with("Câble")) { ports.entry(p).or_default().insert(&c.lien); } }
+    let max = ports.values().map(|p| p.len()).max().unwrap_or(0);
+    let mut premiers = ports.iter().filter(|p| p.1.len() == max).map(|p| *p.0);
+    let prise = box_.clients.iter().find(|x| x.ip == b.ip && x.actif && x.lien.starts_with("Câble")).map(|x| x.lien.as_str()).or(match (premiers.next(), premiers.next()) { (Some(p), None) => Some(p), _ => None });
+    let ailleurs = |c: &Client| chez_box(c).is_some_and(|p| p.starts_with("Wi-Fi") || prise.is_some_and(|x| x != p));
+    let mut n: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for c in &l { let x = n.entry(&c.lien).or_default(); x.0 += ailleurs(c) as usize; x.1 += 1; }
+    let montant = n.iter().filter(|x| x.1 .0 > 0).max_by_key(|x| *x.1).map(|x| *x.0);
+    Derriere { macs: l.iter().filter(|c| Some(c.lien.as_str()) != montant && !ailleurs(c)).map(|c| (c.mac.clone(), (c.lien.clone(), n[c.lien.as_str()].1))).collect(), prise: prise.map(String::from) }
 }
 
 /// La box ne dit pas toujours où est branché un routeur, mais elle voit ses appareils en Wi-Fi arriver par une prise : c'est la sienne.
@@ -279,6 +319,27 @@ mod tests {
         let n = replier(organiser(&l, false));
         let g = n[0].groupes.iter().find(|g| g.lien == "Wi-Fi 6 GHz").unwrap();
         assert_eq!((n[0].groupes.len(), g.clients.len(), g.noeuds[0].id.as_str(), g.noeuds[0].groupes[0].clients[0].nom.as_str()), (2, 0, "R", "tel"));
+    }
+
+    #[test]
+    fn switch_sans_les_appareils_de_la_box() {
+        let box_ = vec![c("tel", "10.0.0.5", "T", "Wi-Fi 5", true), c("tab", "10.0.0.6", "A", "Wi-Fi 2,4", true), c("tv", "10.0.0.7", "V", "Câble 1", true), c("nas", "10.0.0.8", "N", "Câble 4", true), c("pc", "10.0.0.9", "P", "Câble 4", true), c("borne", "10.0.0.3", "B", "Câble 4", true)];
+        let vu = |mac: &str, port: &str| c("", "", mac, port, true);
+        // Port 26 : vers la box. « T » traîne aussi sur le port 5, « X » n'est connu que du switch.
+        let sw = vec![vu("T", "Câble 5"), vu("A", "Câble 26"), vu("V", "Câble 26"), vu("Z", "Câble 26"), vu("N", "Câble 1"), vu("P", "Câble 2"), vu("X", "Câble 3"), vu("B", "Câble 5"), vu("W", "Câble 5")];
+        let s = |id, genre, ip, clients| Source { id, genre, nom: id, ip, couleur: vert(), clients };
+        let l = [s("box", "livebox", "10.0.0.1", box_), s("sw", "switch", "10.0.0.2", sw), s("borne", "openwrt", "10.0.0.3", vec![vu("W", "Wi-Fi 5")])];
+        let macs = |n: &Noeud| n.groupes.iter().flat_map(|g| g.clients.iter().map(|c| (g.lien.clone(), c.mac.clone()))).collect::<Vec<_>>();
+        let n = organiser(&l, false);
+        let t = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!((n.len(), macs(&n[0])), (1, vec![t("Câble 1", "V"), t("Wi-Fi 2,4 GHz", "A"), t("Wi-Fi 5 GHz", "T")]));
+        let g = n[0].groupes.iter().find(|g| g.lien == "Câble 4").unwrap();
+        assert_eq!((g.noeuds.len(), macs(&g.noeuds[0])), (1, vec![t("Câble 1", "N"), t("Câble 2", "P"), t("Câble 3", "X")]));
+        let b = &g.noeuds[0].groupes[3];
+        assert_eq!((b.lien.as_str(), b.noeuds[0].id.as_str(), macs(&b.noeuds[0])), ("Câble 5", "borne", vec![t("Wi-Fi 5 GHz", "W")]));
+        // Switch retiré de la carte : ses appareils reviennent sur la prise de la box.
+        let n = organiser(&[l.into_iter().next().unwrap()], false);
+        assert_eq!(n[0].groupes.iter().find(|g| g.lien == "Câble 4").unwrap().clients.len(), 3);
     }
 
     #[test]

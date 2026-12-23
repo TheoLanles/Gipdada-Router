@@ -52,41 +52,47 @@ Les captures ci-dessous présentent un réseau fictif.
 
 ✅ oui · ❌ non · ➖ sans objet
 
-| | Livebox | Freebox | OpenWrt, routeur principal | OpenWrt, point d'accès | Xiaomi MiWiFi | Box SFR | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Autres, par UPnP |
+|  | Livebox | Freebox | OpenWrt, routeur principal | OpenWrt, point d'accès | Xiaomi MiWiFi | Box SFR | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Autres, par UPnP |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | État et informations | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
 | Appareils connectés, carte | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Renommer un appareil sur le routeur ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
-| Bloquer Internet pour un appareil | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Bloquer Internet pour un appareil | ✅ | ✅ | ✅ | ➖ | Wi-Fi seulement | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
 | Réveil à distance (Wake-on-LAN) | ✅ | ✅ | ✅ | ❌ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
 | Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
 | Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Sécurité du Wi-Fi (WPA2, WPA3) | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Associer un appareil par WPS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Horaires du Wi-Fi | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Durée du Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Puissance et largeur du Wi-Fi | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Puissance et largeur du Wi-Fi | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Réseaux Wi-Fi voisins | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Éjecter un appareil du Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| QR code et partage du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
+| QR code et mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
 | Ouvrir et fermer des ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Modifier un port déjà ouvert | ✅ ¹¹ | ✅ | ✅ | ➖ | ✅ ¹¹ ⁶ | ❌ | ✅ ¹¹ | ✅ ¹¹ | ✅ ¹¹ | ✅ | ✅ | ✅ ¹¹ |
+| Ouvertures IPv6 | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Niveau du pare-feu | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Réponse au ping, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Activer ou couper l'UPnP | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
-| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | DynDNS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Sauvegarde, historique des redémarrages | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Normes Wi-Fi acceptées | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Ports Ethernet : vitesse, débit en direct | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
+| Ports Ethernet : vitesse, débit en direct | ✅ | ✅ | ✅ | ✅ | branché ou non | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
 | Journal des appels (lecture seule) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Nom du routeur | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Mise à jour du routeur : recherche, installation | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Sauvegarde des réglages sur le PC | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Décodeurs TV : liaison, signal, état | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ ¹⁰ | ❌ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ |
 | Répéteurs Wi-Fi et leurs appareils | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
-| Services, journal du routeur, fuseau horaire | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Voyants | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Services, journal du routeur, fuseau horaire | ❌ | ❌ | ✅ | ✅ | fuseau horaire | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Voyants | ✅ ¹² | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | **Testé sur un appareil réel** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | lecture seulement |
 
@@ -100,6 +106,10 @@ Les captures ci-dessous présentent un réseau fictif.
 8. Toutes les prises comptées ensemble.
 9. Formats relevés sur une Bbox Wi-Fi 7 (F@st5696b). Les réglages n'ont pas encore été essayés sur une vraie box.
 10. Reconnus d'après leur type ou leur nom ; la box ne dit pas s'ils sont en marche ou en veille.
+11. L'ancienne règle est supprimée puis recréée avec les changements ; en cas d'échec, l'ancienne est remise.
+12. Livebox 6 et 7 seulement.
+
+**Switchs gérés (HP, Dell, 3Com, Cisco…)** : l'application les trouve sur le réseau et affiche leurs ports, leur vitesse, leur trafic, leurs erreurs et les appareils branchés sur chaque port. Le SNMP (v1 ou v2c) doit être activé en lecture sur le switch. Rien n'y est modifié. Essayé en vrai sur un switch 3Com seulement.
 
 **Limites connues**
 
@@ -110,6 +120,7 @@ Les captures ci-dessous présentent un réseau fictif.
 - Ubiquiti : consoles UniFi, UniFi OS Server (port 11443) et contrôleur seul (port 8443), avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
 - Téléphone : l'application affiche seulement le journal des appels et l'état de la ligne. Elle ne contient aucune commande pour appeler, faire sonner ou effacer un appel.
 - Décodeurs TV et répéteurs : en lecture seule. L'application n'envoie aucune touche de télécommande et ne réveille pas un décodeur en veille. Seule la reconnaissance d'un décodeur Orange par une Livebox 5 a été vérifiée sur du matériel réel ; les répéteurs des autres marques n'ont été essayés que sur des routeurs simulés.
+- Mise à jour du routeur : la date et la recherche ont été lues sur du matériel réel, mais l'installation n'a été essayée que sur des routeurs simulés. La Livebox ne sait pas chercher sans installer. Sur OpenWrt, le nouveau logiciel est préparé par le service officiel d'OpenWrt avec les paquets déjà installés, puis son empreinte est vérifiée avant l'installation.
 - L'application demande une confirmation avant toute action entraînant une coupure.
 
 ## Installation
@@ -141,7 +152,7 @@ L'application communique uniquement avec les routeurs et les appareils du résea
 - Réglages, dernières lectures, journal et analyses : `%LOCALAPPDATA%\ControleReseau\`
 - Mots de passe des routeurs : Gestionnaire d'identification de Windows (service « ControleReseau »)
 - Journal des appels : affiché seulement, jamais enregistré sur le PC.
-- Clés Wi-Fi : jamais enregistrées par l'application. Un fichier de connexion partagé est effacé à la fermeture, une image enregistrée dans Téléchargements y reste.
+- Clés Wi-Fi : jamais enregistrées par l'application. Une image enregistrée dans Téléchargements y reste.
 
 ## Analyse avec Nmap
 

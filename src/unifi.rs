@@ -48,6 +48,16 @@ pub fn identite(ip: &str) -> Option<String> {
     trouver(&agent_https(6), &adresses(ip)).map(|t| t.2)
 }
 
+/// (en-tête du serveur, page d'accueil) d'un appareil de la maison qui ne parle qu'en HTTPS.
+pub fn page_https(ip: &str) -> Option<(String, String)> {
+    if !maison(ip) { return None; }
+    let r = match agent_https(6).get(&format!("https://{ip}/")).call() { Ok(r) | Err(ureq::Error::Status(_, r)) => r, Err(_) => return None };
+    let tete = format!("{}\n{}\n", r.header("server").unwrap_or(""), r.header("www-authenticate").unwrap_or(""));
+    let mut b = vec![];
+    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 60_000), &mut b);
+    Some((tete, String::from_utf8_lossy(&b).into_owned()))
+}
+
 fn elements(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
 
 /// Passerelle Internet : c'est elle qui a les ports, les adresses et le pare-feu.
@@ -245,6 +255,13 @@ impl Routeur for UniFi {
     fn lire_etape(&mut self, _: usize, e: &mut Etat) -> Res<()> { *e = self.tout()?; Ok(()) }
     fn lire_prises(&mut self) -> Res<Vec<Prise>> { Ok(prises(&self.lire_site("stat/device")?)) }
 
+    fn modifier_regle(&mut self, avant: &Regle, n: &NouvelleRegle) -> Res<String> {
+        if ports(&n.ext).is_none() || ports(&n.int).is_none() { return Err(tr("Port invalide", "Invalid port").into()); }
+        let proto = match n.proto.as_str() { "TCP" => "tcp", "UDP" => "udp", _ => "tcp_udp" };
+        self.ecrire("PUT", &format!("rest/portforward/{}", avant.id), json!({"name": n.nom.trim(), "proto": proto, "dst_port": n.ext.trim(), "fwd": n.ip.trim(), "fwd_port": n.int.trim()}))?;
+        Ok(tr("Règle modifiée", "Rule changed").into())
+    }
+
     fn agir(&mut self, a: &Action) -> Res<String> {
         // Une borne n'est pas un appareil relié : la console créerait une fiche sans effet.
         if let Action::Renommer(m, _) | Action::Bloquer(m, _) | Action::Ejecter(m) | Action::Reserver(m, _) = a { if self.bornes.contains(&m.to_uppercase()) { return Err(tr("Une borne UniFi se règle sur la page UniFi", "A UniFi access point is managed from the UniFi page").into()); } }
@@ -352,6 +369,9 @@ mod tests {
             assert_eq!((c.nom.as_str(), c.bloque, e.reservations[0].ip.as_str(), e.regles[0].dest.as_str(), e.regles[0].active), ("Salon", true, "192.168.1.30", "192.168.1.20:80", false));
             // Changer le nom du réseau garde sa clé.
             assert_eq!((e.radios[0].ssid.as_str(), e.radios[0].cle.clone().unwrap().0.as_str(), e.radios[1].active), ("Chez nous", "secret12", false));
+            u.modifier_regle(&e.regles[0], &NouvelleRegle { nom: "neuve".into(), proto: "TCP".into(), ext: "9090".into(), int: "90".into(), ip: "192.168.1.21".into() }).unwrap();
+            let x = Routeur::lire(&mut u).unwrap().regles[0].clone();
+            assert_eq!((x.description.as_str(), x.protocole.as_str(), x.port_ext.as_str(), x.dest.as_str(), x.active), ("neuve", "TCP", "9090", "192.168.1.21:90", false));
             u.agir(&Action::SupprimerRegle("neuf".into())).unwrap();
             u.agir(&Action::Liberer(mac)).unwrap();
             let e = Routeur::lire(&mut u).unwrap();

@@ -1,6 +1,6 @@
 [package]
 name = "gipdada-router"
-version = "0.6.9"
+version = "0.7.0"
 edition = "2021"
 license = "MIT"
 
@@ -21,10 +21,6 @@ keyring = { version = "3", features = ["windows-native"] }
 qrcodegen = "1.8"
 png = "0.18"
 semver = "1"
-
-[target.'cfg(windows)'.dependencies]
-windows-collections = "0.3"
-windows = { version = "0.62", features = ["ApplicationModel_DataTransfer", "Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 winresource = "0.1"

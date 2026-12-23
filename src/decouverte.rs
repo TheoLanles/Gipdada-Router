@@ -42,8 +42,9 @@ impl Recherche {
                 let (tx, suivant, reveiller, adresses) = (tx.clone(), suivant.clone(), reveiller.clone(), adresses.clone());
                 thread::spawn(move || loop {
                     let Some(&ip) = adresses.get(suivant.fetch_add(1, Ordering::Relaxed)) else { return };
-                    // Un UniFi installé sur un PC n'a que 11443 ou 8443. Ensemble, pour ne pas allonger la recherche.
-                    let ouvert = thread::scope(|s| [80, 11443, 8443].map(|p| s.spawn(move || TcpStream::connect_timeout(&SocketAddr::from((ip, p)), Duration::from_millis(900)).is_ok())).into_iter().any(|t| t.join().unwrap_or(false)));
+                    // Un UniFi installé sur un PC n'a que 11443 ou 8443, un switch récent que 443. Ensemble, pour ne pas allonger la recherche.
+                    let (ouvert, switch) = thread::scope(|s| { let snmp = s.spawn(move || crate::switch::identite(&ip.to_string())); ([80, 443, 11443, 8443].map(|p| s.spawn(move || TcpStream::connect_timeout(&SocketAddr::from((ip, p)), Duration::from_millis(900)).is_ok())).into_iter().any(|t| t.join().unwrap_or(false)), snmp.join().ok().flatten()) });
+                    if let Some((nom, detail)) = switch { let _ = tx.send(Evt::Trouve(Trouve { ip: ip.to_string(), genre: Some("switch"), nom, detail })); }
                     if ouvert {
                         if let Some(t) = reconnaitre(&ip.to_string()) { let _ = tx.send(Evt::Trouve(t)); }
                     }
@@ -68,7 +69,7 @@ impl Recherche {
                 Evt::Avance => self.faits += 1,
                 Evt::Trouve(t) => {
                     // Vu deux fois : le pilote propre à la marque passe avant l'universel, qui passe avant rien.
-                    let rang = |t: &Trouve| match t.genre { None => 0, Some("upnp") => 1, _ => 2 };
+                    let rang = |t: &Trouve| match t.genre { None => 0, Some("upnp" | "switch") => 1, _ => 2 };
                     match self.trouves.iter_mut().find(|x| x.ip == t.ip) { Some(x) => if rang(&t) > rang(x) { *x = t; }, None => self.trouves.push(t) }
                     self.trouves.sort_by_key(|t| (t.genre.is_none(), t.ip.parse::<Ipv4Addr>().ok()));
                 }
@@ -89,7 +90,7 @@ fn par_upnp(ip: &str, url: &str) -> Trouve {
 /// Vérifie une adresse tapée à la main.
 pub fn verifier(ip: &str) -> Res<Trouve> {
     let Some(adresse) = ip.parse::<Ipv4Addr>().ok().filter(|i| i.is_private()) else { return Err(tr("Tape une adresse de la maison, par exemple 192.168.1.1", "Type a home network address, for example 192.168.1.1").into()) };
-    let vu = reconnaitre(ip);
+    let vu = reconnaitre(ip).filter(|t| t.genre.is_some_and(|g| g != "switch")).or_else(|| crate::switch::identite(ip).map(|(nom, detail)| Trouve { ip: ip.into(), genre: Some("switch"), nom, detail })).or_else(|| reconnaitre(ip));
     if vu.as_ref().is_none_or(|t| t.genre.is_none()) {
         if let Some(u) = crate::upnp::chercher(Some(adresse)).get(&adresse) { return Ok(par_upnp(ip, u)); }
     }
@@ -122,6 +123,11 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
     let accueil = page("/");
     if accueil.as_ref().is_none_or(|p| p.0.contains("location: https://")) {
         if let Some(n) = crate::unifi::identite(ip) { return Some(Trouve { ip: ip.into(), genre: Some("unifi"), nom: "Ubiquiti UniFi".into(), detail: n }); }
+    }
+    let trouve_switch = |t: &str| crate::switch::par_page(t).map(|n| Trouve { ip: ip.into(), genre: Some("switch"), nom: n.into(), detail: tr("Reconnu à sa page web. Ports lisibles si SNMP y est activé.", "Recognised by its web page. Ports readable if SNMP is enabled there.").into() });
+    // Page en HTTPS seulement : son titre suffit à reconnaître un switch.
+    if accueil.as_ref().is_none_or(|p| p.0.contains("location: https://")) && !ip.contains(':') {
+        if let Some(t) = crate::unifi::page_https(ip).and_then(|p| trouve_switch(&format!("{}{}", p.0, balise_titre(&p.1).unwrap_or_default()))) { return Some(t); }
     }
     let (entetes, corps) = accueil?;
     let tout = format!("{entetes}{corps}").to_lowercase();
@@ -160,6 +166,7 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
             if let Some(m) = roxmltree::Document::parse(&x).ok().and_then(|d| d.descendants().find_map(|n| n.attribute("product_id").map(String::from))) { return trouve(Some("sfr"), "Box SFR".into(), m); }
         }
     }
+    if let Some(t) = trouve_switch(&format!("{entetes}{}", balise_titre(&corps).unwrap_or_default())) { return Some(t); }
     let marque = marque(&format!("{entetes}{}", balise_titre(&corps).unwrap_or_default()));
     let essai = |url: String| match http.get(&url).call() { Ok(r) | Err(ureq::Error::Status(_, r)) => Some((r.status(), r.into_string().unwrap_or_default())), Err(_) => None };
     if marque == Some("Bbox") || tout.contains("mabbox.bytel.fr") { return trouve(Some("bbox"), "Bbox".into(), crate::bbox::identite(ip).map_or_else(String::new, |(m, v)| f!("{m}, logiciel {v}" => "{m}, software {v}"))); }
@@ -229,6 +236,7 @@ mod tests {
         assert_eq!(vu(|_, c| match c { "/" => Some("<script>top.location.href='/Main_Login.asp'</script>".into()), "/Main_Login.asp" => Some("<title>ASUS Login</title>".into()), _ => None }), Some("asus"));
         let m = serveur(|_, c, _| if c == "/" { (200, "<title>RouterOS</title>".into()) } else { (401, "{}".into()) });
         assert_eq!(reconnaitre(&format!("127.0.0.1:{m}")).and_then(|t| t.genre), Some("mikrotik"));
+        assert_eq!(vu(|_, c| (c == "/").then(|| "<title>3Com Baseline Switch 2928</title>".into())), Some("switch"));
         assert_eq!(vu(|_, _| Some("bonjour".into())), None);
     }
     #[test]

@@ -140,6 +140,19 @@ impl Routeur for MikroTik {
             recu: txt(&p["rx-bytes"]).parse().unwrap_or(0), envoye: txt(&p["tx-bytes"]).parse().unwrap_or(0) }).collect())
     }
 
+    fn modifier_regle(&mut self, avant: &Regle, n: &NouvelleRegle) -> Res<String> {
+        if !port(&n.ext) || !port(&n.int) { return Err(tr("Port invalide", "Invalid port").into()); }
+        // Une règle de RouterOS n'a qu'un protocole : les deux à la fois en demandent une de plus, dans le même état.
+        let mut p = n.proto.split(',');
+        self.appel("PATCH", &format!("ip/firewall/nat/{}", avant.id), Some(json!({"protocol": p.next().unwrap_or("TCP").to_lowercase(), "dst-port": n.ext.trim(), "to-addresses": n.ip.trim(), "to-ports": n.int.trim(), "comment": n.nom.trim()})))?;
+        for p in p {
+            let cote = self.internet("in")?;
+            let dmz = redirections(&self.table("ip/firewall/nat")?).1.map(|d| d.0);
+            self.ajouter("ip/firewall/nat", json!({"chain": "dstnat", "action": "dst-nat", "protocol": p.to_lowercase(), "dst-port": n.ext.trim(), "to-addresses": n.ip.trim(), "to-ports": n.int.trim(), "comment": n.nom.trim(), "disabled": if avant.active { "false" } else { "true" }, cote.0.clone(): cote.1}), dmz)?;
+        }
+        Ok(tr("Règle modifiée", "Rule changed").into())
+    }
+
     fn agir(&mut self, a: &Action) -> Res<String> {
         let non = |on: &bool| json!({"disabled": if *on { "false" } else { "true" }});
         match a {
@@ -268,6 +281,9 @@ mod tests {
         assert_eq!((e.regles.len(), e.regles[0].dest.as_str(), e.clients[0].bloque, e.reservations[0].ip.as_str(), e.radios[0].active), (2, "192.168.88.20:80", true, "192.168.88.30", false));
         assert!(e.parefeu.is_some_and(|p| !p.ping4 && p.dmz.as_deref() == Some("192.168.88.9")));
         m.agir(&Action::RegleActive(e.regles[0].id.clone(), false)).unwrap();
+        m.modifier_regle(&Regle { active: false, ..e.regles[0].clone() }, &NouvelleRegle { nom: "neuve".into(), proto: "UDP".into(), ext: "9090".into(), int: "90".into(), ip: "192.168.88.21".into() }).unwrap();
+        let x = Routeur::lire(&mut m).unwrap().regles[0].clone();
+        assert_eq!((x.id == e.regles[0].id, x.description.as_str(), x.protocole.as_str(), x.port_ext.as_str(), x.dest.as_str(), x.active), (true, "neuve", "UDP", "9090", "192.168.88.21:90", false));
         m.agir(&Action::SupprimerRegle(e.regles[1].id.clone())).unwrap();
         m.agir(&Action::Bloquer(mac.clone(), false)).unwrap();
         m.agir(&Action::Liberer(mac)).unwrap();

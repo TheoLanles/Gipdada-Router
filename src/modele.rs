@@ -172,7 +172,41 @@ pub struct Voisin { pub nom: String, pub canal: u32, pub signal: i64, pub bande:
 #[derive(Clone, Debug, Default)]
 pub struct NouveauDns { pub service: String, pub nom: String, pub utilisateur: String, pub mdp: Secret }
 
-#[derive(Clone, Debug, Default)]
+/// Logiciel du routeur. Les dates sont déjà écrites pour l'affichage ; vides : inconnues.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MajRouteur {
+    pub version: String,
+    /// Version plus récente trouvée. Vide : rien de trouvé, ou pas encore cherché.
+    pub nouvelle: String,
+    pub notes: String,
+    /// Version d'une autre famille, que l'app n'installe pas elle-même.
+    pub autre: String,
+    /// Date de la dernière mise à jour.
+    pub derniere: String,
+    /// Le routeur n'a qu'un bouton : il cherche, et installe tout de suite ce qu'il trouve.
+    pub directe: bool,
+}
+
+/// Réglage simple, dessiné tout seul par l'interface. Ses textes sont dans `reglages.rs`, rangés par identifiant.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Valeur { Oui(bool), Choix(String, Vec<String>), Texte(String), Bouton }
+
+/// `id` : « nom » ou « nom:cible ». `sur` : bande ou réseau concerné, ajouté au nom affiché.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Reglage { pub id: String, pub sur: String, pub valeur: Valeur }
+
+impl Reglage {
+    pub fn new(id: impl Into<String>, valeur: Valeur) -> Self { Self { id: id.into(), sur: String::new(), valeur } }
+    pub fn sur(self, sur: impl Into<String>) -> Self { Self { sur: sur.into(), ..self } }
+}
+
+/// Port d'un appareil ouvert à Internet en IPv6 : rien à rediriger, le pare-feu laisse passer.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Ouverture { pub id: String, pub origine: String, pub nom: String, pub proto: String, pub port: String, pub ip: String, pub active: bool }
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NouvelleRegle { pub nom: String, pub proto: String, pub ext: String, pub int: String, pub ip: String }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -190,6 +224,8 @@ pub struct Etat {
     /// None = réglage non disponible sur cet appareil.
     pub wifi: Option<bool>,
     pub invite: Option<bool>,
+    /// Nom et clé du Wi-Fi invité, quand ils se règlent d'ici. Son identifiant est « invite ».
+    pub reseau_invite: Option<Radio>,
     /// Heure à laquelle le Wi-Fi invité s'éteindra tout seul.
     pub invite_fin: String,
     pub horaires: Option<Horaires>,
@@ -198,6 +234,12 @@ pub struct Etat {
     /// (date, raison), le plus récent d'abord.
     pub redemarrages: Vec<(String, String)>,
     pub voyants: Option<bool>,
+    pub maj: Option<MajRouteur>,
+    pub reglages: Vec<Reglage>,
+    /// None : ce routeur ne gère pas les ouvertures IPv6.
+    pub ouvertures: Option<Vec<Ouverture>>,
+    /// Le reste de ce que dit le routeur, montré sur demande.
+    pub plus: Vec<(String, String)>,
     /// Avance de l'horloge du routeur sur celle de ce PC, en minutes.
     pub decalage: Option<i64>,
     pub prises: Vec<Prise>,
@@ -237,6 +279,17 @@ pub enum Action {
     RegleActive(String, bool),
     SupprimerRegle(String),
     AjouterRegle(NouvelleRegle),
+    /// (règle d'avant, ce qu'elle devient)
+    ModifierRegle(Regle, NouvelleRegle),
+    /// Port IPv6 : (nom, protocole, port, adresse IPv6)
+    AjouterOuverture(Ouverture),
+    SupprimerOuverture(Ouverture),
+    /// Demande s'il existe un logiciel plus récent, sans l'installer.
+    ChercherMaj,
+    /// Installe cette version. Vide : le routeur cherche lui-même et installe ce qu'il trouve.
+    MettreAJour(String),
+    /// Change un réglage simple, ou lance un bouton.
+    Regler(String, Valeur),
     /// (IPv6 ?, niveau)
     Parefeu(bool, String),
     /// (IPv4, IPv6)
@@ -305,9 +358,30 @@ pub struct Capacites {
     /// Changer le nom du routeur.
     pub nommer: bool,
     pub reconnecter: bool,
+    /// Rien à régler ni à redémarrer : l'app regarde seulement.
+    pub lecture: bool,
 }
 
 pub trait Routeur: Send {
+    /// Change une règle de port. Par défaut : l'ancienne est supprimée et la nouvelle créée. Si la nouvelle est refusée, l'ancienne est remise.
+    fn modifier_regle(&mut self, avant: &Regle, n: &NouvelleRegle) -> Res<String> {
+        self.agir(&Action::SupprimerRegle(avant.id.clone()))?;
+        let mut pose = n.clone();
+        let mut r = self.agir(&Action::AjouterRegle(n.clone()));
+        if let Err(x) = &r {
+            pose = NouvelleRegle::de(avant);
+            r = Err(match self.agir(&Action::AjouterRegle(pose.clone())) {
+                Ok(_) => f!("{x}. L'ancienne règle a été remise" => "{x}. The old rule was put back"),
+                Err(y) => return Err(f!("{x}. L'ancienne règle n'a pas pu être remise non plus ({y}) : recrée-la à la main" => "{x}. The old rule could not be put back either ({y}): create it again by hand")),
+            });
+        }
+        // Une règle coupée ne doit pas ouvrir le port parce qu'on l'a modifiée.
+        if !avant.active {
+            let l = self.lire()?.regles;
+            for x in l.iter().filter(|x| x.active && x.port_ext == pose.ext.trim() && x.dest == format!("{}:{}", pose.ip.trim(), pose.int.trim())) { self.agir(&Action::RegleActive(x.id.clone(), false))?; }
+        }
+        r.map(|_| tr("Règle modifiée", "Rule changed").into())
+    }
     /// Nom d'utilisateur à employer à la prochaine connexion.
     fn utilisateur(&mut self, _: &str) {}
     fn sans_mdp(&self) -> bool { false }
@@ -333,6 +407,19 @@ pub trait Routeur: Send {
 }
 
 impl Action {
+    /// La réponse du routeur dit quelque chose d'utile : elle s'affiche à la place de « fait ».
+    pub fn bavarde(&self) -> bool { matches!(self, Action::ChercherMaj | Action::MettreAJour(_) | Action::Regler(_, Valeur::Bouton)) }
+
+    /// Mot à taper pour confirmer ce qui coupe Internet et le téléphone un bon moment.
+    pub fn mot(&self) -> Option<&'static str> {
+        match self {
+            Action::Redemarrer => Some(tr("REDEMARRER", "RESTART")),
+            Action::MettreAJour(_) => Some(tr("INSTALLER", "INSTALL")),
+            Action::Regler(id, _) if id == "restaurer" => Some(tr("RESTAURER", "RESTORE")),
+            _ => None,
+        }
+    }
+
     /// Montre tout de suite le résultat attendu ; la relecture de l'appareil a toujours le dernier mot.
     pub fn anticiper(&self, e: &mut Etat) {
         let clients = |e: &mut Etat, mac: &str, f: &dyn Fn(&mut Client)| e.clients.iter_mut().filter(|c| c.mac == mac).for_each(f);
@@ -340,7 +427,7 @@ impl Action {
             Action::Wifi(on) => e.wifi = Some(*on),
             Action::Invite(on) => { e.invite = Some(*on); e.invite_fin.clear(); }
             Action::InviteDuree(_) => e.invite = Some(true),
-            Action::Reseau(ids, nom, cle) => for r in e.radios.iter_mut().filter(|r| ids.contains(&r.id)) { r.ssid = nom.clone(); if cle.is_some() { r.cle = cle.clone(); } },
+            Action::Reseau(ids, nom, cle) => for r in e.radios.iter_mut().chain(&mut e.reseau_invite).filter(|r| ids.contains(&r.id)) { r.ssid = nom.clone(); if cle.is_some() { r.cle = cle.clone(); } },
             Action::Cacher(id, oui) => for r in e.radios.iter_mut().filter(|r| r.id == *id) { r.cachee = *oui; },
             Action::Horaires(h) => e.horaires = Some(h.clone()),
             Action::Plage(a, b) => e.plage_dhcp = format!("{a} à {b}"),
@@ -359,6 +446,11 @@ impl Action {
                         port_ext: n.ext.trim().into(), dest: format!("{}:{}", n.ip.trim(), n.int.trim()), active: true });
                 }
             }
+            Action::ModifierRegle(avant, n) => for r in e.regles.iter_mut().filter(|r| r.id == avant.id) {
+                (r.description, r.protocole, r.port_ext, r.dest) = (n.nom.trim().into(), n.proto.clone(), n.ext.trim().into(), format!("{}:{}", n.ip.trim(), n.int.trim()));
+            },
+            Action::SupprimerOuverture(o) => if let Some(l) = &mut e.ouvertures { l.retain(|x| x.id != o.id); },
+            Action::Regler(id, v) if *v != Valeur::Bouton => for r in e.reglages.iter_mut().filter(|r| r.id == *id) { r.valeur = v.clone(); },
             Action::Parefeu(v6, n) => if let Some(p) = &mut e.parefeu { if *v6 { p.niveau6 = n.clone() } else { p.niveau4 = n.clone() } },
             Action::Ping(a, b) => if let Some(p) = &mut e.parefeu { (p.ping4, p.ping6) = (*a, *b); },
             Action::Upnp(on) => if let Some(p) = &mut e.parefeu { p.upnp = *on; },
@@ -375,7 +467,7 @@ impl Action {
             Action::Largeur(id, v) => for r in e.radios.iter_mut().filter(|r| r.id == *id) { r.reglage_largeur = v.clone(); },
             Action::Voyants(on) => e.voyants = Some(*on),
             Action::Service(n, quoi) => for s in e.services.iter_mut().filter(|s| s.nom == *n) { s.marche = quoi != "stop"; },
-            Action::Reveiller(_) | Action::Redemarrer | Action::Sauvegarder | Action::NommerRouteur(_) | Action::Fuseau(..) | Action::Voisins | Action::Journal | Action::Reconnecter => {}
+            Action::Reveiller(_) | Action::Redemarrer | Action::Sauvegarder | Action::NommerRouteur(_) | Action::Fuseau(..) | Action::Voisins | Action::Journal | Action::Reconnecter | Action::ChercherMaj | Action::MettreAJour(_) | Action::Regler(..) | Action::AjouterOuverture(_) => {}
         }
     }
 
@@ -399,6 +491,12 @@ impl Action {
             Action::RegleActive(id, _) => f!("Règle {id}" => "Rule {id}"),
             Action::SupprimerRegle(id) => f!("Suppression de {id}" => "Deleting {id}"),
             Action::AjouterRegle(n) => f!("Ajout de {}" => "Adding {}", n.nom.trim()),
+            Action::ModifierRegle(r, _) => f!("Modification de « {} »" => "Changing \"{}\"", r.description),
+            Action::AjouterOuverture(o) => f!("Ouverture IPv6 de {}" => "IPv6 opening for {}", o.nom.trim()),
+            Action::SupprimerOuverture(o) => f!("Fermeture IPv6 de {}" => "Closing IPv6 {}", o.nom),
+            Action::ChercherMaj => tr("Recherche de mise à jour", "Looking for an update").into(),
+            Action::MettreAJour(v) => if v.is_empty() { tr("Mise à jour du routeur", "Router update").into() } else { f!("Mise à jour vers {v}" => "Update to {v}") },
+            Action::Regler(id, _) => crate::reglages::fiche(id).nom.into(),
             Action::Parefeu(v6, _) => f!("Pare-feu {}" => "Firewall {}", if *v6 { "IPv6" } else { "IPv4" }),
             Action::Ping(..) => tr("Réponse au ping", "Ping answer").into(),
             Action::Upnp(_) => "UPnP".into(),
@@ -486,6 +584,13 @@ pub fn ip_voisine(s: &str, boite: &str) -> bool {
 }
 
 impl NouvelleRegle {
+    /// Les mêmes champs qu'une règle déjà là.
+    pub fn de(r: &Regle) -> Self {
+        let (ip, int) = r.dest.rsplit_once(':').unwrap_or((&r.dest, &r.port_ext));
+        let proto = if r.protocole.contains("TCP") && r.protocole.contains("UDP") { "TCP,UDP" } else { &r.protocole };
+        Self { nom: r.description.clone(), proto: proto.into(), ext: r.port_ext.clone(), int: int.into(), ip: ip.into() }
+    }
+
     /// Message d'erreur si la règle est invalide ou entre en conflit avec une autre.
     pub fn verifier(&self, regles: &[Regle], boite: &str) -> Option<String> {
         if self.nom.trim().is_empty() { return Some(tr("Donne un nom à la règle", "Give the rule a name").into()); }
@@ -498,6 +603,29 @@ impl NouvelleRegle {
             && r.protocole.split(',').any(|p| self.proto.contains(p)))
             .map(|r| f!("Port déjà utilisé par « {} »" => "Port already used by \"{}\"", r.description))
     }
+}
+
+/// Date et heure de ce PC, écrites comme les autres dates de l'app.
+pub fn maintenant() -> String { crate::livebox::date(&Value::String(iso(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)))) }
+
+/// Secondes depuis 1970 → date affichée, à l'heure de ce PC.
+pub fn jour(t: i64) -> String { crate::livebox::date(&Value::String(iso(t))) }
+
+/// Enregistre un fichier venu du routeur dans Téléchargements, sans jamais en écraser un autre. Renvoie son chemin.
+pub fn telecharger(nom: &str, contenu: &[u8]) -> Res<String> {
+    let d = std::env::var_os("RESEAU_TELECHARGEMENTS").map(std::path::PathBuf::from).or_else(|| Some(std::path::PathBuf::from(std::env::var_os("USERPROFILE")?).join("Downloads"))).ok_or(tr("Dossier Téléchargements introuvable", "Downloads folder not found"))?;
+    let (base, fin) = nom.split_once('.').unwrap_or((nom, "bin"));
+    let base: String = base.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    let jour = maintenant().chars().map(|c| match c { '/' | ':' => '-', ' ' => '_', c => c }).collect::<String>();
+    for n in 0..50 {
+        let f = d.join(if n == 0 { format!("{base}-{jour}.{fin}") } else { format!("{base}-{jour}-{n}.{fin}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&f) {
+            Ok(mut s) => { std::io::Write::write_all(&mut s, contenu).map_err(|e| e.to_string())?; return Ok(f.display().to_string()); }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(f!("Fichier non enregistré : {e}" => "File not saved: {e}")),
+        }
+    }
+    Err(tr("Fichier non enregistré", "File not saved").into())
 }
 
 /// Bornes d'une plage écrite « a à b ».

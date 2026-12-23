@@ -72,9 +72,9 @@ impl MiWifi {
 
     #[cfg(debug_assertions)]
     pub fn brut(&mut self, chemin: &str) -> Res<String> {
-        if ["/set", "reboot", "del", "add", "reset", "upgrade", "flash", "edit", "kick", "stop", "start", "apply", "turn", "disconnect", "remove", "clear", "down", "up_"].iter().any(|m| chemin.to_lowercase().contains(m)) { return Err("lecture seule".into()); }
         // Page de réglage d'origine : elle montre les adresses et paramètres exacts de ce firmware.
         if chemin.starts_with("web/") { return self.http.get(&format!("{}/;stok={}/{chemin}", self.base, self.jeton)).call().map_err(|_| "page absente".to_string())?.into_string().map_err(|e| e.to_string()); }
+        if ["/set", "reboot", "del", "add", "reset", "upgrade", "flash", "edit", "kick", "stop", "start", "apply", "turn", "disconnect", "remove", "clear", "down", "up_"].iter().any(|m| chemin.to_lowercase().contains(m)) { return Err("lecture seule".into()); }
         self.appel(chemin).map(|v| v.to_string())
     }
 
@@ -121,7 +121,175 @@ fn reglages(r: &Value, change: &[(&'static str, String)]) -> Vec<(&'static str, 
     l
 }
 
+/// Horloge « Paris » du routeur : même règle que celle du PC, ou lue telle quelle.
+fn heure(t: &Value) -> Option<i64> {
+    let n = |k: &str| nombre(&t[k]);
+    let (a, m, j) = (n("year")?, n("month")?, n("day")?);
+    // Jours depuis 1970 (l'année commence en mars : le 29 février tombe à la fin).
+    let (a, m) = if m <= 2 { (a - 1, m + 9) } else { (a, m - 3) };
+    let ere = a.div_euclid(400);
+    let an = a - ere * 400;
+    let jours = ere * 146_097 + an * 365 + an / 4 - an / 100 + (153 * m + 2) / 5 + j - 1 - 719_468;
+    Some(jours * 86_400 + n("hour")? * 3600 + n("min")? * 60 + n("sec").unwrap_or(0))
+}
+
+/// Notes de version : le routeur les donne en HTML ou en texte.
+fn notes(t: &str) -> String {
+    let (mut s, mut dans) = (String::new(), false);
+    for c in t.replace("<br>", "\n").replace("<br/>", "\n").replace("</p>", "\n").chars() { match c { '<' => dans = true, '>' if dans => dans = false, c if !dans => s.push(c), _ => {} } }
+    s.trim().into()
+}
+
+#[cfg(not(test))]
+const TOUR: std::time::Duration = std::time::Duration::from_secs(3);
+#[cfg(test)]
+const TOUR: std::time::Duration = std::time::Duration::from_millis(3);
+
 impl MiWifi {
+    /// Fichier que le routeur vient de préparer. L'adresse qu'il donne n'est suivie que si elle mène à lui.
+    fn fichier(&self, adresse: &str) -> Res<Vec<u8>> {
+        let hote = self.base.trim_start_matches("http://").split('/').next().unwrap_or("");
+        let a = adresse.trim_start_matches("http:").trim_start_matches("//");
+        let chemin = a.split_once('/').map(|x| x.1).filter(|c| !c.is_empty()).ok_or(tr("Le routeur n'a pas donné de fichier", "The router did not return a file"))?;
+        let r = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(120)).redirects(0).build().get(&format!("http://{hote}/{chemin}")).call().map_err(|_| tr("Téléchargement impossible", "Download failed"))?;
+        let mut b = vec![];
+        std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 60 << 20), &mut b).map_err(|e| e.to_string())?;
+        if b.is_empty() { return Err(tr("Le routeur n'a pas donné de fichier", "The router did not return a file").into()); }
+        Ok(b)
+    }
+
+    fn sauvegarder_pc(&mut self) -> Res<String> {
+        let v = self.avec("misystem/c_backup", &[("keys", "mi_basic_info,mi_network_info,mi_wifi_info,mi_lan_info,mi_arn_info".into())])?;
+        let o = self.fichier(&txt(&v["url"]))?;
+        Ok(f!("Sauvegarde enregistrée : {}" => "Backup saved: {}", telecharger("xiaomi.tar.gz", &o)?))
+    }
+
+    fn journal_pc(&mut self) -> Res<String> {
+        let v = self.appel("misystem/sys_log")?;
+        let o = self.fichier(&txt(&v["path"]))?;
+        Ok(f!("Journal enregistré : {}" => "Log saved: {}", telecharger("journal-xiaomi.tar.gz", &o)?))
+    }
+
+    /// None : le routeur n'a pas pu demander à Xiaomi, par exemple sans Internet.
+    fn lire_maj(&mut self, version: String) -> Option<MajRouteur> {
+        let v = self.appel("xqsystem/check_rom_update").ok()?;
+        let neuve = nombre(&v["needUpdate"]) == Some(1);
+        Some(MajRouteur { version, nouvelle: if neuve { txt(&v["version"]) } else { String::new() }, notes: if neuve { notes(&txt(&v["changeLog"])) } else { String::new() }, ..Default::default() })
+    }
+
+    fn installer_maj(&mut self, voulue: &str) -> Res<String> {
+        let v = self.appel("xqsystem/check_rom_update")?;
+        if nombre(&v["needUpdate"]) != Some(1) { return Ok(tr("Le routeur a déjà le logiciel le plus récent", "The router already has the latest software").into()); }
+        if txt(&v["version"]) != voulue { return Err(tr("Xiaomi propose maintenant une autre version : actualise, puis réessaie", "Xiaomi now offers another version: refresh, then try again").into()); }
+        self.appel("xqsystem/upgrade_rom")?;
+        let fini = || f!("La version {voulue} s'installe : le routeur redémarre dans quelques minutes. Ne le débranche pas" => "Version {voulue} is being installed: the router restarts in a few minutes. Do not unplug it");
+        let mut parti = false;
+        for _ in 0..300 {
+            std::thread::sleep(TOUR);
+            // Il se tait pendant qu'il écrit son nouveau logiciel.
+            let Ok(v) = self.appel("xqsystem/upgrade_status") else { if parti { return Ok(fini()); } continue };
+            match nombre(&v["status"]).unwrap_or(0) {
+                5 | 11 | 12 => { let _ = self.appel("xqsystem/flash_permission"); return Ok(fini()); }
+                6 | 8 => return Err(tr("Téléchargement raté. Rien n'a été installé", "Download failed. Nothing was installed").into()),
+                7 => return Err(tr("Pas assez de place sur le routeur. Rien n'a été installé", "Not enough space on the router. Nothing was installed").into()),
+                9 => return Err(tr("Le fichier reçu est abîmé. Rien n'a été installé", "The received file is damaged. Nothing was installed").into()),
+                10 => return Err(tr("Le routeur n'a pas réussi à installer cette version", "The router could not install this version").into()),
+                0 => {}
+                _ => parti = true,
+            }
+        }
+        Err(tr("Le routeur n'a pas fini après 15 minutes : regarde sa page web", "The router has not finished after 15 minutes: check its web page").into())
+    }
+
+    /// Appareils refusés sur le Wi-Fi.
+    fn lire_filtre(&mut self, e: &mut Etat) {
+        let Ok(v) = self.avec("xqnetwork/wifi_macfilter_info", &[("model", "0".into())]) else { return };
+        if nombre(&v["enable"]) != Some(1) || nombre(&v["model"]).unwrap_or(0) != 0 { return; }
+        for m in v["macfilter"].as_array().into_iter().flatten() {
+            let mac = txt(&m["mac"]).to_uppercase();
+            match e.clients.iter_mut().find(|c| c.mac == mac) { Some(c) => c.bloque = true, None => e.clients.push(Client { nom: txt(&m["name"]), mac, bloque: true, ..Default::default() }) }
+        }
+    }
+
+    fn filtrer(&mut self, mac: &str, bloquer: bool) -> Res<()> {
+        let v = self.avec("xqnetwork/wifi_macfilter_info", &[("model", "0".into())])?;
+        let actif = nombre(&v["enable"]) == Some(1);
+        if actif && nombre(&v["model"]) == Some(1) { return Err(tr("Ce Wi-Fi a déjà une liste d'appareils autorisés : modifie-la sur la page web du routeur", "This Wi-Fi already has a list of allowed devices: change it on the router's web page").into()); }
+        let l: Vec<String> = v["macfilter"].as_array().into_iter().flatten().map(|m| txt(&m["mac"]).to_uppercase()).collect();
+        if !bloquer {
+            if l.iter().any(|m| m == mac) { self.avec("xqnetwork/edit_device", &[("mac", mac.into()), ("model", "0".into()), ("option", "1".into())])?; }
+            return Ok(());
+        }
+        // Allumer le filtre réveillerait aussi une vieille liste oubliée.
+        if !actif && l.iter().any(|m| m != mac) { return Err(tr("Une ancienne liste d'appareils refusés existe mais n'est pas active : vérifie-la d'abord sur la page web du routeur", "An old list of blocked devices exists but is not active: check it on the router's web page first").into()); }
+        if !l.iter().any(|m| m == mac) { self.avec("xqnetwork/edit_device", &[("mac", mac.into()), ("model", "0".into()), ("option", "0".into())])?; }
+        if !actif { self.poster("xqnetwork/set_wifi_macfilter", &[("model", "0".into()), ("enable", "1".into())])?; }
+        Ok(())
+    }
+
+    /// Prises : ce firmware ne dit que « branché » ou non.
+    fn les_prises(&mut self) -> Res<Vec<Prise>> {
+        let v = self.appel("xqnetwork/lan_info")?;
+        Ok(v["linkList"].as_array().into_iter().flatten().enumerate().map(|(i, x)| Prise { nom: format!("Port {}", i + 1), branchee: nombre(x) == Some(1), ..Default::default() }).collect())
+    }
+
+    /// Ce qu'il dit de plus, et ses réglages simples. Tout est facultatif.
+    fn lire_plus(&mut self, e: &mut Etat, s: &Value) {
+        let mut l = vec![Reglage::new("sauvegarde_pc", Valeur::Bouton), Reglage::new("journal_pc", Valeur::Bouton)];
+        if let Ok(v) = self.appel("xqsystem/country_code") {
+            let codes: Vec<String> = v["list"].as_array().into_iter().flatten().map(|c| txt(&c["code"])).collect();
+            if codes.len() > 1 { l.push(Reglage::new("pays", Valeur::Choix(txt(&v["current"]), codes))); }
+        }
+        if e.principal {
+            if let Ok(v) = self.appel("misystem/qos_info") {
+                let on = nombre(&v["status"]["on"]) == Some(1);
+                // Sans débit mesuré, le partage n'a rien à partager : la page web du routeur le mesure d'abord.
+                if on || nombre(&v["band"]["download"]).unwrap_or(0) > 0 {
+                    l.push(Reglage::new("qos", Valeur::Oui(on)));
+                    let m = txt(&v["status"]["mode"]);
+                    if on && ["3", "4", "5", "6"].contains(&m.as_str()) { l.push(Reglage::new("qos_mode", Valeur::Choix(m, ["3", "4", "5", "6"].map(String::from).into()))); }
+                }
+            }
+        }
+        e.reglages = l;
+        if let Some(t) = self.appel("misystem/sys_time").ok().and_then(|v| heure(&v["time"])) { e.decalage = Some((t - heure_locale()) / 60); }
+        e.prises = self.les_prises().unwrap_or_default();
+        self.lire_filtre(e);
+        let mut note = |n: &str, v: String| if !v.is_empty() && v != "null" { e.plus.push((n.into(), v)); };
+        note("Processeur", match nombre(&s["cpu"]["core"]) { Some(n) => format!("{n} × {}", txt(&s["cpu"]["hz"])), None => String::new() });
+        if let Some(c) = s["cpu"]["load"].as_f64() { note("Charge du processeur", format!("{:.0} %", c * 100.0)); }
+        note("Mémoire", [txt(&s["mem"]["total"]), txt(&s["mem"]["type"]), txt(&s["mem"]["hz"])].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", "));
+        note("Canal des mises à jour", txt(&s["hardware"]["channel"]));
+        let mo = |v: &Value| nombre(v).filter(|n| *n > 0).map_or(String::new(), |n| format!("{} Mo", n >> 20));
+        note("Reçu d'Internet", mo(&s["wan"]["download"]));
+        note("Envoyé à Internet", mo(&s["wan"]["upload"]));
+        if let Ok(v) = self.appel("xqnetwork/lan_info") {
+            let i = &v["info"];
+            for (n, k) in [("Passerelle", "gateWay"), ("Serveurs DNS", "dnsAddrs"), ("Deuxième serveur DNS", "dnsAddrs1")] { note(n, txt(&i[k])); }
+            note("Adresse IPv4", i["ipv4"].as_array().into_iter().flatten().map(|a| format!("{} / {}", txt(&a["ip"]), txt(&a["mask"]))).collect::<Vec<_>>().join("\n"));
+            note("Adresse IPv6", i["ipv6"].as_array().into_iter().flatten().map(|a| txt(&a["ip"]).to_lowercase()).collect::<Vec<_>>().join("\n"));
+            if let Some(n) = nombre(&i["uptime"]).filter(|n| *n > 0) { note("Réseau relié depuis", duree(n)); }
+        }
+        for a in s["dev"].as_array().into_iter().flatten() {
+            let mac = txt(&a["mac"]).to_uppercase();
+            let Some(c) = e.clients.iter_mut().find(|c| c.mac == mac) else { continue };
+            if let Some(n) = nombre(&a["online"]).filter(|n| *n > 0) { c.ajouter("Connecté depuis", duree(n)); }
+            for (n, k) in [("Reçu", "download"), ("Envoyé", "upload")] { let t = mo(&a[k]); if !t.is_empty() { c.ajouter(n, t); } }
+        }
+    }
+
+    fn regler_simple(&mut self, id: &str, v: &Valeur) -> Res<String> {
+        match (id, v) {
+            ("sauvegarde_pc", _) => return self.sauvegarder_pc(),
+            ("journal_pc", _) => return self.journal_pc(),
+            ("pays", Valeur::Choix(p, _)) if p.len() == 2 => { self.poster("xqsystem/set_country_code", &[("country", p.clone())])?; }
+            ("qos", Valeur::Oui(on)) => { self.avec("misystem/qos_switch", &[("on", (*on as u8).to_string())])?; }
+            ("qos_mode", Valeur::Choix(m, _)) if ["3", "4", "5", "6"].contains(&m.as_str()) => { self.avec("misystem/qos_mode", &[("mode", m.clone())])?; }
+            _ => return Err(tr("Non disponible sur cet appareil", "Not available on this device").into()),
+        }
+        Ok(tr("Changement appliqué", "Change applied").into())
+    }
+
     /// `id` : place de la radio dans la liste du routeur, qui les numérote à partir de 1.
     fn regler(&mut self, id: &str, change: &[(&'static str, String)]) -> Res<()> {
         let i: usize = id.parse().map_err(|_| tr("Radio introuvable", "Radio not found"))?;
@@ -166,6 +334,14 @@ impl MiWifi {
                 let port = id.split([' ', '-']).next().unwrap_or("").to_string();
                 self.poster("xqnetwork/delete_redirect", &[("port", port)])?;
                 self.appel("xqnetwork/redirect_apply")?;
+            }
+            Action::Plage(a, b) => {
+                let i = self.appel("xqnetwork/lan_dhcp")?["info"].clone();
+                if let Some(x) = verifier_plage(a, b, &txt(&i["lanIp"][0]["ip"])) { return Err(x.into()); }
+                let fin = |x: &str| x.rsplit('.').next().unwrap_or("").to_string();
+                // Il compte le bail en minutes, et veut tout en même temps.
+                let bail = nombre(&i["leasetimeNum"]).unwrap_or(12) * match txt(&i["leasetimeUnit"]).as_str() { "m" => 1, "d" => 1440, _ => 60 };
+                self.poster("xqnetwork/set_lan_dhcp", &[("start", fin(a)), ("end", fin(b)), ("leasetime", format!("{bail}m")), ("ignore", "0".into())])?;
             }
             Action::Dmz(Some(ip)) => { self.poster("xqnetwork/set_dmz", &[("ip", ip.clone())])?; }
             Action::Dmz(None) => { self.appel("xqnetwork/dmz_off")?; self.appel("xqnetwork/dmz_reload")?; }
@@ -227,13 +403,16 @@ impl MiWifi {
         if let Ok(v) = self.appel("misystem/router_name") { e.infos.insert(1, ("Nom".into(), txt(&v["name"]))); }
         if let Ok(v) = self.appel("misystem/led") { e.voyants = nombre(&v["status"]).map(|s| s == 1); }
         if let Some(t) = nombre(&s["temperature"]).filter(|t| *t > 0) { e.infos.push(("Température".into(), format!("{t} °C"))); }
-        // Le routeur demande à Xiaomi : sans Internet, on s'en passe.
-        if let Ok(v) = self.appel("xqsystem/check_rom_update") { e.infos.push(("Mise à jour".into(), if nombre(&v["needUpdate"]) == Some(1) { format!("Version {} disponible", txt(&v["version"])) } else { "À jour".into() })); }
+        let version = txt(&s["hardware"]["version"]);
+        let m = self.lire_maj(version.clone());
+        if let Some(m) = &m { e.infos.push(("Mise à jour".into(), if m.nouvelle.is_empty() { "À jour".into() } else { format!("Version {} disponible", m.nouvelle) })); }
+        e.maj = Some(m.unwrap_or(MajRouteur { version, ..Default::default() }));
         if let Some(m) = self.appel("xqnetwork/mode").ok().and_then(|v| nombre(&v["mode"])) {
             e.principal = m == 0;
             e.infos.insert(2.min(e.infos.len()), ("Rôle".into(), if m == 0 { "Routeur principal" } else { "Réplique : la box principale gère Internet et les adresses" }.into()));
         }
         if e.principal { if let Err(x) = self.lire_principal(&mut e) { e.avertissements.push(x); } }
+        self.lire_plus(&mut e, &s);
         Ok(e)
     }
 }
@@ -244,6 +423,7 @@ impl Routeur for MiWifi {
     fn connecter(&mut self, mdp: &str) -> Res<()> { self.mdp = mdp.into(); self.login() }
 
     fn lire_etape(&mut self, _: usize, e: &mut Etat) -> Res<()> { *e = self.tout()?; Ok(()) }
+    fn lire_prises(&mut self) -> Res<Vec<Prise>> { self.les_prises() }
 
     fn agir(&mut self, a: &Action) -> Res<String> {
         match a {
@@ -268,6 +448,15 @@ impl Routeur for MiWifi {
                 self.avec("misystem/set_router_name", &[("name", n.clone()), ("locale", lieu)])?;
                 Ok(tr("Nom changé", "Name changed").into())
             }
+            Action::ChercherMaj => {
+                let v = txt(&self.appel("misystem/status")?["hardware"]["version"]);
+                let Some(m) = self.lire_maj(v) else { return Err(tr("Xiaomi ne répond pas : le routeur a-t-il Internet ?", "Xiaomi does not answer: does the router have Internet?").into()) };
+                Ok(if m.nouvelle.is_empty() { tr("Le routeur a déjà le logiciel le plus récent", "The router already has the latest software").into() } else { f!("La version {} est disponible" => "Version {} is available", m.nouvelle) })
+            }
+            Action::MettreAJour(v) => self.installer_maj(v),
+            Action::Regler(id, v) => self.regler_simple(id, v),
+            Action::Bloquer(mac, oui) => { self.filtrer(mac, *oui)?; Ok(tr("Changement appliqué", "Change applied").into()) }
+            Action::Fuseau(_, regle) => { self.poster("misystem/set_sys_time", &[("timezone", regle.clone())])?; Ok(tr("Fuseau horaire changé", "Time zone changed").into()) }
             Action::Reveiller(mac) => { reveiller(mac)?; Ok(tr("Réveil envoyé", "Wake-up sent").into()) }
             _ => { self.agir_principal(a)?; Ok(tr("Changement appliqué", "Change applied").into()) }
         }
@@ -285,6 +474,7 @@ mod tests {
         let recu = Arc::new(Mutex::new(vec![]));
         let r = recu.clone();
         let port = serveur(move |methode, chemin, corps| {
+            if chemin == "/backup/a.tar.gz" { return (200, "contenu".into()); }
             if chemin.ends_with("/web") { return (200, "key: 'k', deviceId = 'id'".into()); }
             let c = chemin.split("/api/").nth(1).unwrap_or("");
             let v = match c.split('?').next().unwrap() {
@@ -299,7 +489,14 @@ mod tests {
                 "xqnetwork/dmz" => serde_json::json!({"code": 0, "status": 1, "ip": "192.168.31.9"}),
                 "xqsystem/upnp" => serde_json::json!({"code": 0, "status": 1}),
                 "xqnetwork/macbind_info" => serde_json::json!({"code": 0, "list": [{"mac": "aa:bb:cc:dd:ee:01", "ip": "192.168.31.20"}]}),
-                "xqnetwork/lan_dhcp" => serde_json::json!({"code": 0, "info": {"ignore": "0", "start": "5", "limit": "250", "lanIp": [{"ip": "192.168.31.1"}]}}),
+                "xqsystem/check_rom_update" => serde_json::json!({"code": 0, "needUpdate": 1, "version": "3.1.0", "changeLog": "Sécurité<br>Wi-Fi <b>plus</b> stable"}),
+                "xqsystem/upgrade_status" => { let n = r.lock().unwrap().iter().filter(|x: &&String| x.contains("upgrade_status")).count(); r.lock().unwrap().push("upgrade_status".into()); serde_json::json!({"code": 0, "status": if n < 2 { 3 } else { 12 }}) }
+                "misystem/sys_time" => serde_json::json!({"code": 0, "time": {"year": 2026, "month": 12, "day": 23, "hour": 18, "min": 14, "sec": 59}}),
+                "xqnetwork/wifi_macfilter_info" => serde_json::json!({"code": 0, "enable": 0, "model": 0, "macfilter": []}),
+                "xqsystem/country_code" => serde_json::json!({"code": 0, "current": "FR", "list": [{"code": "FR"}, {"code": "DE"}]}),
+                "xqnetwork/lan_info" => serde_json::json!({"code": 0, "linkList": [1, 0], "info": {"gateWay": "192.168.31.254"}}),
+                "misystem/c_backup" => serde_json::json!({"code": 0, "url": "192.168.31.1/backup/a.tar.gz"}),
+                "xqnetwork/lan_dhcp" => serde_json::json!({"code": 0, "info": {"leasetimeNum": "12", "leasetimeUnit": "h", "ignore": "0", "start": "5", "limit": "250", "lanIp": [{"ip": "192.168.31.1"}]}}),
                 _ => { r.lock().unwrap().push(format!("{methode} {c} {corps}").trim().to_string()); serde_json::json!({"code": 0}) }
             };
             (200, v.to_string())
@@ -331,6 +528,29 @@ mod tests {
         m.agir(&Action::Liberer("AA".into())).unwrap();
         assert_eq!(*recu.lock().unwrap(), ["POST xqnetwork/add_redirect name=n&proto=2&sport=81&ip=192.168.31.7&dport=82", "GET xqnetwork/redirect_apply", "POST xqnetwork/add_range_redirect name=n&proto=2&fport=90&tport=95&ip=192.168.31.7", "GET xqnetwork/redirect_apply",
             "POST xqnetwork/delete_redirect port=100", "GET xqnetwork/redirect_apply", "GET xqnetwork/dmz_off", "GET xqnetwork/dmz_reload", "GET misystem/led?on=0", "POST xqnetwork/mac_unbind mac=AA"]);
+    }
+
+    #[test]
+    fn mise_a_jour_filtre_et_plage() {
+        let (mut m, recu) = faux(0);
+        let e = m.lire().unwrap();
+        let j = e.maj.unwrap();
+        assert_eq!((j.nouvelle.as_str(), j.notes.as_str()), ("3.1.0", "Sécurité\nWi-Fi plus stable"));
+        assert_eq!((e.prises.iter().map(|p| p.branchee).collect::<Vec<_>>(), e.reglages.len()), (vec![true, false], 3));
+        recu.lock().unwrap().clear();
+        assert!(m.agir(&Action::MettreAJour("3.0.9".into())).is_err() && recu.lock().unwrap().is_empty());
+        assert!(m.agir(&Action::MettreAJour("3.1.0".into())).unwrap().contains("3.1.0"));
+        assert_eq!(*recu.lock().unwrap(), ["GET xqsystem/upgrade_rom", "upgrade_status", "upgrade_status", "upgrade_status", "GET xqsystem/flash_permission"]);
+        recu.lock().unwrap().clear();
+        m.agir(&Action::Bloquer("AA:BB:CC:DD:EE:01".into(), true)).unwrap();
+        m.agir(&Action::Bloquer("AA:BB:CC:DD:EE:01".into(), false)).unwrap();
+        m.agir(&Action::Plage("192.168.31.20".into(), "192.168.31.90".into())).unwrap();
+        assert!(m.agir(&Action::Plage("192.168.31.90".into(), "192.168.31.20".into())).is_err());
+        m.agir(&Action::Regler("pays".into(), Valeur::Choix("DE".into(), vec![]))).unwrap();
+        assert_eq!(*recu.lock().unwrap(), ["GET xqnetwork/edit_device?mac=AA%3ABB%3ACC%3ADD%3AEE%3A01&model=0&option=0", "POST xqnetwork/set_wifi_macfilter model=0&enable=1", "POST xqnetwork/set_lan_dhcp start=20&end=90&leasetime=720m&ignore=0", "POST xqsystem/set_country_code country=DE"]);
+        // L'adresse donnée par le routeur n'est jamais suivie ailleurs que chez lui.
+        assert_eq!(m.fichier("//exemple.com/backup/a.tar.gz").unwrap(), b"contenu");
+        assert_eq!(heure(&serde_json::json!({"year": 2024, "month": 2, "day": 29, "hour": 1, "min": 0, "sec": 0})), Some(1_709_168_400));
     }
 
     #[test]

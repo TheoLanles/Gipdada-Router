@@ -263,6 +263,16 @@ impl Routeur for Freebox {
         Ok(())
     }
 
+    fn modifier_regle(&mut self, avant: &Regle, n: &NouvelleRegle) -> Res<String> {
+        let ((a, b), (l, _)) = (ports(&n.ext).ok_or(tr("Port externe invalide", "Invalid external port"))?, ports(&n.int).ok_or(tr("Port interne invalide", "Invalid internal port"))?);
+        // Une règle de la Freebox n'a qu'un protocole : les deux à la fois en demandent une de plus, dans le même état.
+        let mut p = n.proto.split(',');
+        let corps = |p: &str| json!({"enabled": avant.active, "comment": n.nom.trim(), "ip_proto": p.to_lowercase(), "wan_port_start": a, "wan_port_end": b, "lan_port": l, "lan_ip": n.ip.trim()});
+        self.appel("PUT", &format!("v4/fw/redir/{}", avant.id), Some(corps(p.next().unwrap_or("TCP"))))?;
+        for p in p { let mut c = corps(p); c["src_ip"] = json!("0.0.0.0"); self.appel("POST", "v4/fw/redir/", Some(c))?; }
+        Ok(tr("Règle modifiée", "Rule changed").into())
+    }
+
     fn agir(&mut self, a: &Action) -> Res<String> {
         let (verbe, chemin, corps) = match a {
             Action::Wifi(on) => ("PUT", "v2/wifi/config/".into(), Some(json!({"enabled": on}))),
@@ -349,6 +359,7 @@ mod tests {
         assert_eq!(f.jeton().as_deref(), Some("jeton"));
         f.agir(&Action::AjouterRegle(NouvelleRegle { nom: "jeu".into(), proto: "TCP,UDP".into(), ext: "5000-5002".into(), int: "6000-6002".into(), ip: "192.168.1.5".into() })).unwrap();
         f.agir(&Action::RegleActive("1".into(), false)).unwrap();
+        assert!(f.modifier_regle(&Regle { id: "1".into(), ..Default::default() }, &NouvelleRegle { nom: "x".into(), proto: "TCP".into(), ext: "abc".into(), int: "1".into(), ip: "192.168.1.5".into() }).is_err());
         f.agir(&Action::Reseau(vec!["0".into()], "Maison".into(), None)).unwrap();
         f.agir(&Action::Cacher("0".into(), true)).unwrap();
         f.agir(&Action::Plage("192.168.1.20".into(), "192.168.1.90".into())).unwrap();

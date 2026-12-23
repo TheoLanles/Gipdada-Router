@@ -52,41 +52,47 @@ The screenshots below show a fictitious network.
 
 ✅ yes · ❌ no · ➖ not applicable
 
-| | Livebox | Freebox | OpenWrt, main router | OpenWrt, access point | Xiaomi MiWiFi | SFR Box | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Others, through UPnP |
+|  | Livebox | Freebox | OpenWrt, main router | OpenWrt, access point | Xiaomi MiWiFi | SFR Box | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Others, through UPnP |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | Status and information | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
 | Connected devices, map | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Rename a device on the router ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
-| Block Internet for a device | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Block Internet for a device | ✅ | ✅ | ✅ | ➖ | Wi-Fi only | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
 | Wake-on-LAN | ✅ | ✅ | ✅ | ❌ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Turn Wi-Fi on or off | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
 | Guest Wi-Fi | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Change the Wi-Fi channel | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Change the Wi-Fi name and password | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
 | Hide the Wi-Fi name | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Wi-Fi security (WPA2, WPA3) | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Pair a device with WPS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Wi-Fi schedule | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Guest Wi-Fi duration | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Wi-Fi power and channel width | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi power and channel width | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Nearby Wi-Fi networks | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Disconnect a device from the Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
-| Wi-Fi QR code and sharing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
+| Wi-Fi QR code and password | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
 | Open and close ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Disable a rule without deleting it | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Edit a port that is already open | ✅ ¹¹ | ✅ | ✅ | ➖ | ✅ ¹¹ ⁶ | ❌ | ✅ ¹¹ | ✅ ¹¹ | ✅ ¹¹ | ✅ | ✅ | ✅ ¹¹ |
+| IPv6 openings | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Firewall level | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Ping answer, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Turn UPnP on or off | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
-| Range of addresses handed out | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Range of addresses handed out | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | DynDNS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Backup, restart history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Wi-Fi standards supported | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Ethernet ports: speed, live traffic | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
+| Ethernet ports: speed, live traffic | ✅ | ✅ | ✅ | ✅ | plugged in or not | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
 | Call log (read-only) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Router name | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Router update: search, installation | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Backup of the settings on the PC | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | TV boxes: link, signal, status | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ ¹⁰ | ❌ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ |
 | Wi-Fi repeaters and their devices | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
-| Services, router log, time zone | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Indicator lights | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Services, router log, time zone | ❌ | ❌ | ✅ | ✅ | time zone | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Indicator lights | ✅ ¹² | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | **Tested on a real device** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | API reading only ⁹ | ❌ | ❌ | ❌ | reading only |
 
@@ -100,6 +106,10 @@ The screenshots below show a fictitious network.
 8. All ports counted together.
 9. Formats taken from a Wi-Fi 7 Bbox (F@st5696b). Settings have not been tried on a real one yet.
 10. Recognised by their type or name; the router does not say whether they are on or on standby.
+11. The old rule is deleted, then created again with the changes; if that fails, the old one is put back.
+12. Livebox 6 and 7 only.
+
+**Managed switches (HP, Dell, 3Com, Cisco…)**: the application finds them on the network and shows their ports, speed, traffic, errors and the devices plugged into each port. SNMP (v1 or v2c) must be enabled for reading on the switch. Nothing is changed on it. Tried for real on a 3Com switch only.
 
 **Known limitations**
 
@@ -110,6 +120,7 @@ The screenshots below show a fictitious network.
 - Ubiquiti: UniFi consoles, UniFi OS Server (port 11443) and standalone controller (port 8443), with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
 - Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
 - TV boxes and repeaters: read-only. The application sends no remote-control key and does not wake a TV box on standby. Only the detection of an Orange TV box by a Livebox 5 has been checked on real hardware; repeaters of other brands have only been tried on simulated routers.
+- Router update: the date and the search were read on real hardware, but installation has only been tried on simulated routers. The Livebox cannot search without installing. On OpenWrt, the new software is built by the official OpenWrt service with the packages already installed, and its checksum is verified before installation.
 - The application asks for confirmation before any action that causes an interruption.
 
 ## Installation
@@ -139,7 +150,7 @@ The application only communicates with the routers and devices on the local netw
 - Settings, last reads, log and scans: `%LOCALAPPDATA%\ControleReseau\`
 - Router passwords: Windows Credential Manager ("ControleReseau" service)
 - Call log: displayed only, never saved on the PC.
-- Wi-Fi keys: never saved by the app. A shared connection file is erased on exit; an image saved to Downloads stays there.
+- Wi-Fi keys: never saved by the app. An image saved to Downloads stays there.
 
 ## Scanning with Nmap
 

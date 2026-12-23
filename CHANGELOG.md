@@ -1,8 +1,21 @@
 # Changelog
 
-## Non publié
+## 0.7.0
 
-- Bbox : journal des appels en lecture seule, DynDNS, horaires de coupure du Wi-Fi et réseaux Wi-Fi voisins.
+- Livebox : mise à jour de la box (version, date de la dernière mise à jour, recherche et installation), sécurité, puissance et largeur du Wi-Fi, association WPS, nom et mot de passe du Wi-Fi invité, ouvertures IPv6, sauvegarde automatique et restauration, voyants et écran des Livebox 6 et 7.
+- OpenWrt : recherche et installation des mises à jour avec les paquets déjà présents, sauvegarde sur le PC, sécurité, isolation et itinérance du Wi-Fi, serveurs DNS, accélération, heure par Internet.
+- Xiaomi : recherche et installation des mises à jour, sauvegarde et journal sur le PC, blocage d'un appareil en Wi-Fi, plage d'adresses, pays du Wi-Fi, partage du débit, fuseau horaire, état des prises.
+- Résumé : nouvelle partie « Toutes les informations » avec tout ce que le routeur sait dire de lui.
+- Switchs gérés (HP, Dell, 3Com, Cisco…) : trouvés sur le réseau et lus par SNMP, avec les ports, le trafic, les erreurs et les appareils de chaque port. Lecture seule.
+- Ports : bouton « Modifier ». Freebox, OpenWrt, MikroTik et UniFi modifient la règle ; les autres la suppriment puis la recréent, et l'ancienne est remise en cas d'échec.
+- Ports : la modification se fait directement sur la ligne du port.
+- Wi-Fi invité : mot de passe et QR code, comme pour le Wi-Fi normal, même quand il est éteint.
+- Wi-Fi : le partage par la fenêtre de Windows est retiré. Il reste le QR code et un bouton pour copier le mot de passe.
+- Cartographie : un menu choisit les routeurs et les switchs affichés. Un switch ne montre plus que les appareils branchés derrière lui, et les bornes reliées à lui s'accrochent à son port.
+- Répéteurs : seuls ceux de la même marque que le routeur principal sont montrés comme ses répéteurs.
+- Adresses réservées : la barre de défilement horizontale n'apparaît plus quand la fenêtre est assez grande.
+- Les installations de mise à jour et les nouveaux réglages n'ont été essayés que sur des routeurs simulés.
+- Bbox, contribution de [TheoLanles](https://github.com/TheoLanles) ([#7](https://github.com/stevSTANY/Gipdada-Router/pull/7)) : journal des appels en lecture seule, DynDNS, horaires de coupure du Wi-Fi et réseaux Wi-Fi voisins.
 - Bbox : après un changement de port, de pare-feu ou d'adresse réservée, seule la partie concernée est relue.
 
 ## 0.6.9
