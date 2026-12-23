@@ -1,10 +1,9 @@
 name: Compiler
 
-# À chaque envoi : essais et installateurs, à télécharger dans l'onglet Actions.
+# À chaque PR et à chaque étiquette : essais et installateurs, à télécharger dans l'onglet Actions.
 # Une étiquette v1.2.3 : en plus, une version publiée avec son passage de CHANGELOG.md.
 on:
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
 
