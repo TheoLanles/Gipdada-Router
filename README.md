@@ -2,7 +2,7 @@
 
 <img src="ressources/icone.png" width="96" alt="Logo de Gipdada-Router">
 
-Français · [English](README.en.md)
+🇫🇷 Français · 🇬🇧 [English](README.en.md)
 
 **Application Windows de gestion de la Livebox et des autres routeurs domestiques, sans temps d'attente à l'écran.**
 
@@ -40,49 +40,77 @@ Les captures ci-dessous présentent un réseau fictif.
 
 ![Configuration des ports](docs/ports-fr.png)
 
+**Résumé d'un routeur : normes Wi-Fi et débit des ports Ethernet**
+
+![Résumé d'un routeur](docs/resume-fr.png)
+
+**Journal des appels de la Livebox**
+
+![Journal des appels](docs/telephone-fr.png)
+
 ## Routeurs compatibles
 
 ✅ oui · ❌ non · ➖ sans objet
 
-| | Livebox | Freebox | OpenWrt, routeur principal | OpenWrt, point d'accès | Xiaomi MiWiFi | Box SFR | Autres, par UPnP |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| État et informations | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
-| Appareils connectés, carte | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ❌ |
-| Renommer un appareil sur le routeur ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Bloquer Internet pour un appareil | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Réveil à distance (Wake-on-LAN) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ❌ | ✅ | ❌ |
-| Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| QR code et partage du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Ouvrir et fermer des ports | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ |
-| Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Niveau du pare-feu | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ |
-| Réponse au ping, DMZ | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Activer ou couper l'UPnP | ✅ | ✅ | ✅ ⁵ | ➖ | ❌ | ❌ | ❌ |
-| Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Testé sur un appareil réel** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | lecture seulement |
+| | Livebox | Freebox | OpenWrt, routeur principal | OpenWrt, point d'accès | Xiaomi MiWiFi | Box SFR | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Autres, par UPnP |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| État et informations | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
+| Appareils connectés, carte | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Renommer un appareil sur le routeur ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
+| Bloquer Internet pour un appareil | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Réveil à distance (Wake-on-LAN) | ✅ | ✅ | ✅ | ❌ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Allumer ou éteindre le Wi-Fi | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
+| Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Changer de canal Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Changer le nom et le mot de passe du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Cacher le nom du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Horaires du Wi-Fi | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Durée du Wi-Fi invité | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Puissance et largeur du Wi-Fi | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Réseaux Wi-Fi voisins | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Éjecter un appareil du Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| QR code et partage du Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
+| Ouvrir et fermer des ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Désactiver une règle sans la supprimer | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Niveau du pare-feu | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Réponse au ping, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Activer ou couper l'UPnP | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Plage d'adresses distribuées | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| DynDNS, sauvegarde, historique des redémarrages | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Normes Wi-Fi acceptées | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Ports Ethernet : vitesse, débit en direct | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
+| Journal des appels (lecture seule) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Nom du routeur | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Services, journal du routeur, fuseau horaire | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Voyants | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Testé sur un appareil réel** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | lecture seulement |
 
 1. État de la connexion et adresse IP publique seulement.
 2. Appareils en Wi-Fi sur ce routeur seulement.
 3. Quand le routeur ne sait pas garder un nom, l'application peut le conserver sur le PC.
-4. Bande par bande.
+4. Bande par bande ; sur UniFi, réseau par réseau.
 5. Si le paquet `miniupnpd` est installé.
+6. Quand le routeur Xiaomi est le routeur principal, pas en point d'accès.
+7. Selon les modèles.
+8. Toutes les prises comptées ensemble.
 
 **Limites connues**
 
-- Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La prise en charge de la Freebox, de la box SFR et d'OpenWrt en routeur principal repose sur leur documentation et n'a été testée qu'avec des routeurs simulés. Les retours sur des modèles réels sont bienvenus dans les [Issues](../../issues).
-- « Autres » : Bbox, TP-Link, ASUS, Netgear et toute box dont l'UPnP est activé.
-- Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu.
-- L'application ne contient aucune commande de téléphonie, et demande une confirmation avant toute action entraînant une coupure.
+- Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La prise en charge de la Freebox, des box SFR et Bbox, des routeurs ASUS, FRITZ!Box, MikroTik et Ubiquiti UniFi et d'OpenWrt en routeur principal repose sur leur documentation et n'a été testée qu'avec des routeurs simulés. Les retours sur des modèles réels sont bienvenus dans les [Issues](../../issues).
+- « Autres » : TP-Link, Netgear et toute box dont l'UPnP est activé.
+- Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu, sauf la Bbox et les consoles UniFi.
+- Ubiquiti : consoles et contrôleur UniFi, avec un compte administrateur local sans double vérification. EdgeRouter et airMAX ne sont pas pris en charge. Le certificat de la console n'est pas vérifié, car elle le signe elle-même.
+- Téléphone : l'application affiche seulement le journal des appels et l'état de la ligne. Elle ne contient aucune commande pour appeler, faire sonner ou effacer un appel.
+- L'application demande une confirmation avant toute action entraînant une coupure.
 
 ## Installation
 
 Deux installateurs sont disponibles dans les [versions publiées](../../releases/latest), pour Windows 10 et 11 en 64 bits :
 
-- `…-x64-setup.exe` : installateur classique
-- `…-x64.msi` : même chose au format Windows Installer
+- `…-setup.exe` : installateur classique, pour les PC x64 et ARM64 (la bonne version est choisie automatiquement)
+- `…-x64.msi` : format Windows Installer, version x64 seulement ; sur un PC ARM sous Windows 11, elle fonctionne par émulation
 
 L'installation peut concerner tout le PC (par défaut, avec un compte administrateur) ou uniquement l'utilisateur actuel. Les fichiers n'étant pas signés, Windows SmartScreen peut afficher un avertissement : sélectionner « Informations complémentaires », puis « Exécuter quand même ».
 
@@ -98,6 +126,7 @@ L'application communique uniquement avec les routeurs et les appareils du résea
 
 - Réglages, dernières lectures, journal et analyses : `%LOCALAPPDATA%\ControleReseau\`
 - Mots de passe des routeurs : Gestionnaire d'identification de Windows (service « ControleReseau »)
+- Journal des appels : affiché seulement, jamais enregistré sur le PC.
 - Clés Wi-Fi : jamais enregistrées par l'application. Un fichier de connexion partagé est effacé à la fermeture, une image enregistrée dans Téléchargements y reste.
 
 ## Analyse avec Nmap
@@ -112,11 +141,11 @@ cargo build --release
 ./installateurs/construire.ps1
 ```
 
-`construire.ps1` télécharge Inno Setup et WiX dans `target/outils` sans les installer, et demande .NET 6 ou plus récent. Une version compilée à la main ne cherche pas de mise à jour ; `GITHUB_REPOSITORY=propriétaire/projet` au moment de compiler l'active.
+`construire.ps1` télécharge Inno Setup et WiX dans `target/outils` sans les installer, et demande .NET 6 ou plus récent. Pour ajouter la version ARM64 : `cargo build --release --target aarch64-pc-windows-msvc`, puis `construire.ps1 -ExeArm` suivi du chemin de l'exécutable obtenu. Une version compilée à la main ne cherche pas de mise à jour ; `GITHUB_REPOSITORY=propriétaire/projet` au moment de compiler l'active.
 
 Essais sans toucher aux vraies données : variables `RESEAU_DOSSIER` (autre dossier) et `RESEAU_COFFRE` (autre coffre de mots de passe).
 
-En console, lecture seule, mot de passe dans `RESEAU_MDP` : `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|upnp> <IP>`, et `gipdada-router --analyser <IP> [complet]`.
+En console, lecture seule, mot de passe dans `RESEAU_MDP` : `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|asus|bbox|fritz|mikrotik|unifi|upnp> <IP>`, et `gipdada-router --analyser <IP> [complet]`.
 
 Publication d'une version : modifier `version` dans `Cargo.toml`, lancer `cargo build`, écrire son passage dans `CHANGELOG.md`, puis pousser l'étiquette `v` suivie du même numéro. GitHub compile, construit les installateurs et publie.
 

@@ -1,10 +1,12 @@
 ﻿# Construit le .exe et le .msi d'installation, ici comme sur GitHub. Rien n'est installé sur le PC.
 #   ./installateurs/construire.ps1            (après cargo build --release)
-param([string]$Exe = "$PSScriptRoot\..\target\release\gipdada-router.exe", [string]$Sortie = "$PSScriptRoot\..\target\installateurs", [string]$Outils = "$PSScriptRoot\..\target\outils", [string]$Version)
+# Avec -ExeArm, le .exe d'installation contient aussi la version ARM64 et choisit seul selon le PC. Le .msi reste en x64.
+param([string]$Exe = "$PSScriptRoot\..\target\release\gipdada-router.exe", [string]$ExeArm, [string]$Sortie = "$PSScriptRoot\..\target\installateurs", [string]$Outils = "$PSScriptRoot\..\target\outils", [string]$Version)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $Version) { $Version = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\..\Cargo.toml"), '(?m)^version = "(.+?)"').Groups[1].Value }
 $Exe = (Resolve-Path $Exe).Path
+$arm = @(if ($ExeArm) { "/DExeArm=$((Resolve-Path $ExeArm).Path)" })
 New-Item -ItemType Directory -Force $Sortie, $Outils | Out-Null
 $Sortie = (Resolve-Path $Sortie).Path; $Outils = (Resolve-Path $Outils).Path
 
@@ -24,7 +26,7 @@ foreach ($p in $paquets) {
     New-Item -ItemType File -Force "$d\pret" | Out-Null
 }
 
-& "$Outils\Tools.InnoSetup-7.1.1\tools\ISCC.exe" /Qp "/DVersion=$Version" "/DExe=$Exe" "/DSortie=$Sortie" "$PSScriptRoot\exe.iss"
+& "$Outils\Tools.InnoSetup-7.1.1\tools\ISCC.exe" /Qp "/DVersion=$Version" "/DExe=$Exe" @arm "/DSortie=$Sortie" "$PSScriptRoot\exe.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup a échoué' }
 
 Push-Location $PSScriptRoot

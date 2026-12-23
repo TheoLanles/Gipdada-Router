@@ -5,13 +5,16 @@ use crate::modele::*;
 use serde_json::{json, Value};
 use std::{collections::HashMap, thread::sleep, time::Duration};
 
-pub struct OpenWrt { http: ureq::Agent, ip: String, url: String, session: String, nom: String, mdp: String }
+#[path = "openwrt_plus.rs"]
+mod plus;
+
+pub struct OpenWrt { voisins: Vec<Voisin>, journal: Vec<String>, http: ureq::Agent, ip: String, url: String, session: String, nom: String, mdp: String }
 
 const ANONYME: &str = "00000000000000000000000000000000";
 
 impl OpenWrt {
     pub fn new(ip: &str) -> Self {
-        Self { http: agent(), ip: ip.into(), url: format!("http://{ip}/ubus"), session: String::new(), nom: "root".into(), mdp: String::new() }
+        Self { voisins: vec![], journal: vec![], http: agent(), ip: ip.into(), url: format!("http://{ip}/ubus"), session: String::new(), nom: "root".into(), mdp: String::new() }
     }
 
     /// Renvoie (code ubus, données). Le code 6 signifie « accès refusé ».
@@ -23,6 +26,12 @@ impl OpenWrt {
         if r["error"]["code"] == -32002 { return Ok((6, Value::Null)); }
         if let Some(m) = r["error"]["message"].as_str() { return Err(f!("{objet}.{methode} : {m}" => "{objet}.{methode}: {m}")); }
         Ok((r["result"][0].as_i64().unwrap_or(-1), r["result"][1].clone()))
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn brut(&mut self, objet: &str, methode: &str, params: &str) -> Res<String> {
+        if !(methode.starts_with("get") || ["info", "status", "dump", "list", "board", "access", "read", "txpowerlist", "configs", "state", "scan"].contains(&methode)) || methode == "getUnixtime" { return Err("lecture seule".into()); }
+        Ok(self.appel(objet, methode, serde_json::from_str(params).map_err(|e| e.to_string())?)?.to_string())
     }
 
     fn login(&mut self) -> Res<()> {
@@ -67,6 +76,13 @@ impl OpenWrt {
     }
 
     fn regler_radio(&mut self, radio: &str, valeurs: Value) -> Res<()> { self.modifier("wireless", vec![("set", json!({"section": radio, "values": valeurs}))]) }
+
+    /// Change le réseau principal de chaque radio, en une seule fois.
+    fn regler_reseaux(&mut self, radios: &[String], valeurs: Value) -> Res<()> {
+        let c = self.config("wireless")?;
+        let l = radios.iter().map(|r| reseau_de(&c, r).map(|(s, _)| ("set", json!({"section": s, "values": valeurs}))).ok_or(tr("Réseau Wi-Fi introuvable", "Wi-Fi network not found").to_string())).collect::<Res<Vec<_>>>()?;
+        self.modifier("wireless", l)
+    }
 
     fn config(&mut self, nom: &str) -> Res<Value> { Ok(self.appel("uci", "get", json!({"config": nom}))?["values"].take()) }
 
@@ -117,6 +133,9 @@ fn sections<'a>(v: &'a Value, genre: &str) -> Vec<(&'a String, &'a Value)> {
     l.sort_by_key(|(_, s)| nombre(&s[".index"]));
     l
 }
+
+/// Réseau diffusé par une radio.
+fn reseau_de<'a>(wireless: &'a Value, radio: &str) -> Option<(&'a String, &'a Value)> { sections(wireless, "wifi-iface").into_iter().find(|(_, w)| w["device"] == radio && w["mode"] == "ap" && w["disabled"] != "1") }
 
 /// Une liste uci s'écrit en vraie liste ou en mots séparés par des espaces.
 fn liste(v: &Value) -> Vec<String> {
@@ -224,6 +243,14 @@ impl OpenWrt {
             };
             return self.modifier("dhcp", vec![etape]);
         }
+        if let Action::Plage(a, b) = a {
+            let dhcp = self.config("dhcp")?;
+            let n = |s: &str| s.parse::<std::net::Ipv4Addr>().map(u32::from).map_err(|_| tr("Adresse invalide", "Invalid address"));
+            let ((s, _), (ip, masque)) = sections(&dhcp, "dhcp").into_iter().find(|(_, s)| s["interface"] == p.lan.as_str() && s["ignore"] != "1").zip(p.reseau).ok_or(tr("Ce routeur ne distribue pas d'adresses", "This router does not hand out addresses"))?;
+            let (a, b) = (n(a)?, n(b)?);
+            if a & masque != ip & masque || b & masque != ip & masque || a > b { return Err(tr("Adresse invalide", "Invalid address").into()); }
+            return self.modifier("dhcp", vec![regler(s, json!({"start": (a - (ip & masque)).to_string(), "limit": (b - a + 1).to_string()}))]);
+        }
         if let Action::Upnp(on) = a {
             if self.config("upnpd").is_err() { return Err(tr("Le paquet miniupnpd n'est pas installé sur ce routeur", "The miniupnpd package is not installed on this router").into()); }
             return self.modifier("upnpd", vec![regler("config", json!({"enabled": if *on { "1" } else { "0" }}))]);
@@ -290,7 +317,9 @@ impl OpenWrt {
             ("Logiciel".into(), txt(&b["release"]["description"])),
             ("Allumé depuis".into(), duree(nombre(&i["uptime"]).unwrap_or(0))),
             ("Mémoire disponible".into(), format!("{} / {} Mo", nombre(&i["memory"]["available"]).unwrap_or(0) >> 20, nombre(&i["memory"]["total"]).unwrap_or(0) >> 20)),
+            ("Charge du processeur".into(), format!("{:.2}", i["load"][0].as_f64().unwrap_or(0.0) / 65536.0)),
         ];
+        if let (Some(l), Some(t)) = (nombre(&i["root"]["avail"]), nombre(&i["root"]["total"])) { e.infos.push(("Stockage libre".into(), format!("{} / {} Mo", l >> 10, t >> 10))); }
         // Un OpenWrt sans Wi-Fi (mini PC, machine virtuelle) n'a pas cette configuration : le reste marche quand même.
         let conf = self.appel("uci", "get", json!({"config": "wireless", "type": "wifi-device"})).unwrap_or_default();
         let st = self.appel("network.wireless", "status", json!({})).unwrap_or_default();
@@ -298,9 +327,9 @@ impl OpenWrt {
         for (id, r) in conf["values"].as_object().into_iter().flatten() {
             let bande = bande(r).to_string();
             let mut radio = Radio { id: id.clone(), auto: r["channel"] == "auto", largeur: txt(&r["htmode"]),
-                active: st[id]["up"] == true, canal: nombre(&r["channel"]).unwrap_or(0) as u32, bande, ..Default::default() };
+                puissance: r["txpower"].as_str().unwrap_or("auto").into(), reglage_largeur: txt(&r["htmode"]), active: st[id]["up"] == true, canal: nombre(&r["channel"]).unwrap_or(0) as u32, bande, ..Default::default() };
             // Le réseau diffusé par cette radio, avec sa clé.
-            if let Some((_, w)) = sections(&reseaux, "wifi-iface").into_iter().find(|(_, w)| w["device"] == id.as_str() && w["mode"] == "ap" && w["disabled"] != "1") {
+            if let Some((_, w)) = reseau_de(&reseaux, id) {
                 radio.ssid = txt(&w["ssid"]);
                 radio.cachee = w["hidden"] == "1";
                 radio.cle = match txt(&w["encryption"]).as_str() { "" | "none" | "owe" => Some(Secret::default()), _ => w["key"].as_str().filter(|k| !k.is_empty()).map(|k| Secret(k.into())) };
@@ -310,6 +339,13 @@ impl OpenWrt {
                 if let Ok(x) = self.appel("iwinfo", "info", json!({"device": dev})) {
                     if radio.ssid.is_empty() { radio.ssid = txt(&x["ssid"]); }
                     if let Some(c) = nombre(&x["channel"]) { radio.canal = c as u32; }
+                    if radio.normes.is_empty() { radio.normes = liste(&x["hwmodes"]).join("/"); }
+                    if radio.largeurs.is_empty() { radio.largeurs = liste(&x["htmodes"]); }
+                }
+                if radio.puissances.is_empty() {
+                    if let Ok(x) = self.appel("iwinfo", "txpowerlist", json!({"device": dev})) {
+                        radio.puissances = std::iter::once("auto".into()).chain(x["results"].as_array().into_iter().flatten().rev().filter_map(|p| nombre(&p["dbm"])).map(|p| p.to_string())).collect();
+                    }
                 }
                 if radio.canaux.is_empty() {
                     if let Ok(x) = self.appel("iwinfo", "freqlist", json!({"device": dev})) {
@@ -324,6 +360,8 @@ impl OpenWrt {
                     Err(x) => e.avertissements.push(x),
                 }
             }
+            // Radio éteinte : elle répond quand même par son propre nom.
+            if radio.normes.is_empty() { if let Ok(x) = self.appel("iwinfo", "info", json!({"device": id})) { radio.normes = liste(&x["hwmodes"]).join("/"); } }
             e.radios.push(radio);
         }
         match self.place() {
@@ -335,6 +373,7 @@ impl OpenWrt {
                     if !p.ip_wan.is_empty() { e.infos.push(("Adresse IPv4".into(), p.ip_wan.clone())); }
                     if let Err(x) = self.lire_principal(&mut e, &p) { e.avertissements.push(x); }
                 } else if let Ok(dhcp) = self.config("dhcp") {
+                    self.lire_filtre(&mut e, &reseaux);
                     // En réplique il ne distribue pas d'adresses, mais garde les noms qu'on lui donne.
                     for c in &mut e.clients {
                         if let Some((_, h)) = sections(&dhcp, "host").into_iter().find(|(_, h)| a_mac(h, "mac", &c.mac)) { c.nom = txt(&h["name"]); }
@@ -343,6 +382,7 @@ impl OpenWrt {
             }
             Err(x) => e.avertissements.push(x),
         }
+        self.lire_plus(&mut e, &i);
         Ok(e)
     }
 }
@@ -353,11 +393,23 @@ impl Routeur for OpenWrt {
     fn connecter(&mut self, mdp: &str) -> Res<()> { self.mdp = mdp.into(); self.login() }
 
     fn lire_etape(&mut self, _: usize, e: &mut Etat) -> Res<()> { *e = self.tout()?; Ok(()) }
+    fn lire_prises(&mut self) -> Res<Vec<Prise>> { self.les_prises() }
 
     fn agir(&mut self, a: &Action) -> Res<String> {
+        let replique = matches!(a, Action::Bloquer(..)) && !self.place()?.principal;
+        if let Some(r) = self.agir_plus(a, replique) {
+            r?;
+            return Ok(match a { Action::Voisins | Action::Journal => tr("Lecture terminée", "Reading finished"), Action::Ejecter(_) => tr("Appareil coupé du Wi-Fi", "Device disconnected from the Wi-Fi"), _ => tr("Changement appliqué", "Change applied") }.into());
+        }
         match a {
             Action::Canal(r, c) => self.regler_radio(r, json!({"channel": c.map_or("auto".into(), |c| c.to_string())}))?,
             Action::Radio(r, on) => self.regler_radio(r, json!({"disabled": if *on { "0" } else { "1" }}))?,
+            Action::Reseau(radios, nom, cle) => {
+                let mut v = json!({"ssid": nom});
+                if let Some(k) = cle { v["key"] = json!(k.0); }
+                self.regler_reseaux(radios, v)?;
+            }
+            Action::Cacher(r, oui) => self.regler_reseaux(std::slice::from_ref(r), json!({"hidden": if *oui { "1" } else { "0" }}))?,
             Action::Redemarrer => { self.appel("system", "reboot", json!({}))?; }
             Action::Reveiller(mac) => reveiller(mac)?,
             Action::Wifi(_) | Action::Invite(_) => return Err(tr("Non disponible sur cet appareil", "Not available on this device").into()),
@@ -403,11 +455,22 @@ mod tests {
             let (mut code, mut r) = (0, json!({}));
             match (objet.as_str(), methode.as_str()) {
                 ("session", _) => if p["password"] == "bon" { r = json!({"ubus_rpc_session": "s"}) } else { code = 6 },
-                ("network.interface", _) => r = dump(principal),
+                ("network.interface", "dump") => r = dump(principal),
                 ("uci", "get") => if conf[&k].is_null() { code = 4 } else { r = json!({"values": conf[&k]}) },
                 ("uci", "add") => { n += 1; let mut s = p["values"].clone(); s[".type"] = p["type"].clone(); s[".index"] = json!(n); conf[&k][format!("cfg{n}")] = s; }
                 ("uci", "set") => for (o, x) in p["values"].as_object().unwrap() { conf[&k][txt(&p["section"])][o] = x.clone(); },
                 ("uci", "delete") => { let s = txt(&p["section"]); match p["option"].as_str() { Some(o) => { conf[&k][&s].as_object_mut().unwrap().remove(o); } None => { conf[&k].as_object_mut().unwrap().remove(&s); } } }
+                ("file", "read") => if conf["cron"].is_null() { code = 4 } else { r = json!({"data": conf["cron"]}) },
+                ("file", "write") => conf["cron"] = p["data"].clone(),
+                ("rc", "list") => r = json!({"cron": {"enabled": true, "running": true}, "uhttpd": {"enabled": true, "running": true}, "sysctl": {"enabled": true}}),
+                ("rc", "init") | ("hostapd.w0", "del_client") | ("network.interface", "down" | "up") | ("file", "exec") => { let mut l = conf["faits"].as_array().cloned().unwrap_or_default(); l.push(json!([objet, methode, p])); conf["faits"] = json!(l); }
+                ("system", "info") => r = json!({"localtime": heure_locale() + conf["retard"].as_i64().unwrap_or(0), "load": [6553, 0, 0]}),
+                ("network.wireless", _) => r = json!({"radio0": {"up": conf["eteint"].is_null(), "disabled": false, "interfaces": [{"ifname": "w0"}]}}),
+                ("iwinfo", "info") => r = json!({"channel": 6, "htmodes": ["HT20", "HE40"]}),
+                ("iwinfo", "txpowerlist") => r = json!({"results": [{"dbm": 10}, {"dbm": 20}]}),
+                ("iwinfo", "assoclist") => r = json!({"results": [{"mac": "AA:BB:CC:DD:EE:02", "signal": -50}]}),
+                ("iwinfo", "scan") => r = json!({"results": [{"ssid": "Voisin", "channel": 1, "signal": -70, "encryption": {"enabled": true}}, {"channel": 36, "signal": -80}]}),
+                ("log", _) => r = json!({"log": [{"msg": "vieux", "time": 1000}, {"msg": "neuf", "time": 2000}]}),
                 ("luci-rpc", "getDHCPLeases") => r = json!({"dhcp_leases": [{"macaddr": "aa:bb:cc:dd:ee:01", "ipaddr": "127.0.0.50", "hostname": "pc"}]}),
                 _ => {}
             }
@@ -447,6 +510,90 @@ mod tests {
         let (_, h) = sections(&c["dhcp"], "host")[0];
         assert_eq!((txt(&h["name"]), txt(&h["mac"])), ("salon".into(), "AA:BB:CC:DD:EE:01".into()));
         assert_eq!(c["firewall"], usine("1")["firewall"]);
+    }
+
+    #[test]
+    fn nom_du_wifi_et_plage() {
+        let (mut o, conf) = faux(true);
+        conf.lock().unwrap()["wireless"] = json!({"radio0": {".type": "wifi-device", ".index": 0, "band": "5g"}, "c1": {".type": "wifi-iface", ".index": 1, "device": "radio0", "mode": "sta", "ssid": "autre"}, "c2": {".type": "wifi-iface", ".index": 2, "device": "radio0", "mode": "ap", "ssid": "Vieux", "key": "vieille-cle", "encryption": "psk2"}});
+        o.agir(&Action::Reseau(vec!["radio0".into()], "Maison".into(), Some(Secret("nouvelle-cle".into())))).unwrap();
+        o.agir(&Action::Cacher("radio0".into(), true)).unwrap();
+        o.agir(&Action::Plage("127.0.0.20".into(), "127.0.0.90".into())).unwrap();
+        assert!(o.agir(&Action::Reseau(vec!["radio9".into()], "x".into(), None)).is_err());
+        assert_eq!(o.lire().unwrap().plage_dhcp, "127.0.0.20 à 127.0.0.90");
+        let c = conf.lock().unwrap();
+        assert_eq!((txt(&c["wireless"]["c1"]["ssid"]), txt(&c["wireless"]["c2"]["ssid"]), txt(&c["wireless"]["c2"]["key"]), txt(&c["wireless"]["c2"]["hidden"])), ("autre".into(), "Maison".into(), "nouvelle-cle".into(), "1".into()));
+    }
+
+    fn avec_wifi(principal: bool) -> (OpenWrt, Arc<Mutex<Value>>) {
+        let (o, conf) = faux(principal);
+        { let mut c = conf.lock().unwrap();
+        c["wireless"] = json!({"radio0": {".type": "wifi-device", ".index": 0, "band": "2g", "htmode": "HT20"}, "w": {".type": "wifi-iface", ".index": 1, "device": "radio0", "mode": "ap", "ssid": "Maison"}, "s": {".type": "wifi-iface", ".index": 2, "device": "radio0", "mode": "sta", "ssid": "x"}});
+        c["system"] = json!({"c1": {".type": "system", ".index": 0, "hostname": "vieux"}}); }
+        (o, conf)
+    }
+
+    #[test]
+    fn puissance_nom_services_journal_voisins() {
+        let (mut o, conf) = avec_wifi(false);
+        o.agir(&Action::Puissance("radio0".into(), "10".into())).unwrap();
+        o.agir(&Action::Largeur("radio0".into(), "HE40".into())).unwrap();
+        o.agir(&Action::NommerRouteur("salon".into())).unwrap();
+        o.agir(&Action::Fuseau("Europe/Paris".into(), "CET-1CEST".into())).unwrap();
+        o.agir(&Action::Voisins).unwrap();
+        o.agir(&Action::Journal).unwrap();
+        o.agir(&Action::Service("cron".into(), "restart".into())).unwrap();
+        o.agir(&Action::Ejecter("AA:BB:CC:DD:EE:02".into())).unwrap();
+        assert!(o.agir(&Action::Ejecter("AA:BB:CC:DD:EE:03".into())).is_err());
+        assert!(o.agir(&Action::Service("network".into(), "stop".into())).is_err() && o.agir(&Action::NommerRouteur("mon salon".into())).is_err() && o.agir(&Action::Reconnecter).is_err());
+        let e = o.lire().unwrap();
+        let r = &e.radios[0];
+        assert_eq!((r.puissance.as_str(), &r.puissances[..], r.reglage_largeur.as_str(), &r.largeurs[..]), ("10", &["auto".to_string(), "20".into(), "10".into()][..], "HE40", &["HT20".to_string(), "HE40".into()][..]));
+        assert_eq!((e.decalage, e.services.iter().map(|s| s.nom.as_str()).collect::<Vec<_>>()), (Some(0), vec!["cron"]));
+        assert_eq!(e.voisins.iter().map(|v| (v.nom.as_str(), v.bande, v.protege)).collect::<Vec<_>>(), [("Voisin", 2, true), ("", 5, false)]);
+        assert!(e.journal[0].ends_with("neuf") && e.journal.len() == 2);
+        o.agir(&Action::Puissance("radio0".into(), "auto".into())).unwrap();
+        o.agir(&Action::Puissance("radio0".into(), "auto".into())).unwrap();
+        let c = conf.lock().unwrap();
+        assert!(c["wireless"]["radio0"]["txpower"].is_null() && c["system"]["c1"]["hostname"] == "salon" && c["system"]["c1"]["zonename"] == "Europe/Paris");
+        assert_eq!(c["faits"].as_array().unwrap().last().unwrap()[2]["addr"], "aa:bb:cc:dd:ee:02");
+    }
+
+    #[test]
+    fn borne_qui_refuse_un_appareil() {
+        const MAC: &str = "AA:BB:CC:DD:EE:02";
+        let (mut o, conf) = avec_wifi(false);
+        let avant = conf.lock().unwrap().clone();
+        o.agir(&Action::Bloquer(MAC.into(), true)).unwrap();
+        o.agir(&Action::Bloquer(MAC.into(), true)).unwrap();
+        { let c = conf.lock().unwrap(); assert_eq!((&c["wireless"]["w"]["macfilter"], &c["wireless"]["w"]["maclist"]), (&json!("deny"), &json!([MAC]))); assert!(c["wireless"]["s"]["macfilter"].is_null()); assert_eq!(c["firewall"], avant["firewall"]); }
+        assert!(o.lire().unwrap().clients.iter().any(|c| c.mac == MAC && c.bloque));
+        o.agir(&Action::Bloquer(MAC.into(), false)).unwrap();
+        assert_eq!(conf.lock().unwrap()["wireless"], avant["wireless"]);
+        // Une liste d'appareils autorisés, faite dans LuCI, n'est jamais transformée en liste d'interdits.
+        conf.lock().unwrap()["wireless"]["w"]["macfilter"] = json!("allow");
+        assert!(o.agir(&Action::Bloquer(MAC.into(), true)).is_err());
+    }
+
+    #[test]
+    fn horaires_du_wifi() {
+        let (mut o, conf) = avec_wifi(true);
+        conf.lock().unwrap()["cron"] = json!("5 4 * * * /root/a_moi.sh\n");
+        let h = Horaires { actif: true, coupures: vec![Coupure { jour: 2, debut: 0, fin: 360 }] };
+        conf.lock().unwrap()["retard"] = json!(-3600);
+        assert!(o.agir(&Action::Horaires(h.clone())).is_err());
+        assert_eq!(conf.lock().unwrap()["cron"], "5 4 * * * /root/a_moi.sh\n");
+        conf.lock().unwrap()["retard"] = json!(0);
+        o.agir(&Action::Horaires(h.clone())).unwrap();
+        assert_eq!(o.lire().unwrap().horaires, Some(h.clone()));
+        // Arrêté pendant une coupure : le Wi-Fi est rallumé, l'autre tâche reste.
+        conf.lock().unwrap()["eteint"] = json!(1);
+        o.agir(&Action::Horaires(Horaires { actif: false, ..h })).unwrap();
+        o.agir(&Action::Reconnecter).unwrap();
+        let c = conf.lock().unwrap();
+        assert!(txt(&c["cron"]).starts_with("5 4 * * * /root/a_moi.sh\n#0 0"));
+        let f: Vec<_> = c["faits"].as_array().unwrap().iter().map(|x| format!("{} {}", txt(&x[0]), txt(&x[1]))).collect();
+        assert_eq!(f[2..], ["file exec", "network.interface down", "network.interface up"]);
     }
 
     #[test]

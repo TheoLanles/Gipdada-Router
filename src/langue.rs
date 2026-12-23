@@ -28,15 +28,19 @@ pub(crate) use f;
 /// Nom ou valeur d'un champ lu sur un routeur, liaison d'un appareil.
 pub fn champ(x: &str) -> String {
     if !anglais() { return x.into(); }
-    let mots = [("Modèle", "Model"), ("Logiciel", "Software"), ("Nom", "Name"), ("Allumée depuis", "Up for"), ("Allumé depuis", "Up for"), ("Mémoire libre", "Free memory"), ("Mémoire utilisée", "Used memory"), ("Mémoire disponible", "Available memory"),
-        ("Fibre", "Fibre"), ("Adresse IPv4", "IPv4 address"), ("Adresse IPv6", "IPv6 address"), ("Connectée depuis", "Connected for"), ("Connecté depuis", "Connected for"), ("Connecté", "Connected"), ("Coupé", "Down"), ("Rôle", "Role"),
+    let mots = [("Modèle", "Model"), ("Logiciel", "Software"), ("Nom", "Name"), ("Allumée depuis", "Up for"), ("Allumé depuis", "Up for"), ("Mémoire libre", "Free memory"), ("Mémoire utilisée", "Used memory"), ("Mémoire disponible", "Available memory"), ("Charge du processeur", "CPU load"), ("Stockage libre", "Free storage"), ("Mise à jour", "Update"), ("À jour", "Up to date"),
+        ("Fibre", "Fibre"), ("Signal fibre reçu", "Fibre signal received"), ("Température du module fibre", "Fibre module temperature"), ("Température", "Temperature"), ("Processeur", "CPU"), ("Adresse IPv4", "IPv4 address"), ("Adresse IPv6", "IPv6 address"), ("Connectée depuis", "Connected for"), ("Connecté depuis", "Connected for"), ("Connecté", "Connected"), ("Coupé", "Down"), ("Rôle", "Role"),
         ("Routeur principal", "Main router"), ("Réplique : la box principale gère Internet et les adresses", "Access point: the main router handles Internet and addresses"),
         ("Débit descendant max", "Max download speed"), ("Débit montant max", "Max upload speed"), ("Débit descendant", "Download speed"), ("Débit montant", "Upload speed"),
         ("Fabricant", "Manufacturer"), ("Toutes les IPv4", "All IPv4"), ("Adresses IPv6", "IPv6 addresses"), ("Première connexion", "First seen"), ("Dernière connexion", "Last seen"),
+        ("Préfixe IPv6", "IPv6 prefix"), ("Passerelle Internet", "Internet gateway"), ("Serveurs DNS", "DNS servers"), ("Télévision", "Television"), ("Disponible", "Available"), ("Indisponible", "Unavailable"), ("Ligne", "Line"), ("Borne Wi-Fi", "Access point"), ("Réseau", "Network"), ("Appareils connectés", "Connected devices"),
         ("Bail DHCP", "DHCP lease"), ("Liaison inconnue", "Unknown link"), ("Câble", "Cable")];
     if let Some(m) = mots.iter().find(|m| m.0 == x) { return m.1.into(); }
     if let Some(n) = x.strip_prefix("Câble ") { return format!("Cable {n}"); }
+    if let Some(n) = x.strip_prefix("Prise ") { return format!("Socket {n}"); }
+    if let Some(n) = x.strip_prefix("Version ").and_then(|n| n.strip_suffix(" disponible")) { return format!("Version {n} available"); }
     if let Some(n) = x.strip_prefix("Coupé (") { return format!("Down ({n}"); }
+    if let Some((n, avis)) = x.split_once(" dBm (") { return format!("{n} dBm ({})", match avis { "bon)" => "good", "faible)" => "weak", _ => "out of range" }); }
     if x.starts_with("Wi-Fi 2,4") { return x.replace(',', "."); }
     if let Some(n) = x.strip_suffix(" Mo") { return format!("{n} MB"); }
     x.into()

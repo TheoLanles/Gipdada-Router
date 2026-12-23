@@ -2,7 +2,7 @@
 
 <img src="ressources/icone.png" width="96" alt="Gipdada-Router logo">
 
-[Français](README.md) · English
+🇫🇷 [Français](README.md) · 🇬🇧 English
 
 **A Windows application to manage the Livebox 5 and other home routers, without waiting in front of the screen.**
 
@@ -40,49 +40,77 @@ The screenshots below show a fictitious network.
 
 ![Port configuration](docs/ports-en.png)
 
+**Router summary: Wi-Fi standards and Ethernet port traffic**
+
+![Router summary](docs/resume-en.png)
+
+**Livebox call log**
+
+![Call log](docs/telephone-en.png)
+
 ## Supported routers
 
 ✅ yes · ❌ no · ➖ not applicable
 
-| | Livebox | Freebox | OpenWrt, main router | OpenWrt, access point | Xiaomi MiWiFi | SFR Box | Others, through UPnP |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| Status and information | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
-| Connected devices, map | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ❌ |
-| Rename a device on the router ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Block Internet for a device | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Wake-on-LAN | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Turn Wi-Fi on or off | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ❌ | ✅ | ❌ |
-| Guest Wi-Fi | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Change the Wi-Fi channel | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Wi-Fi QR code and sharing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Open and close ports | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ |
-| Disable a rule without deleting it | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Firewall level | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ |
-| Ping answer, DMZ | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Turn UPnP on or off | ✅ | ✅ | ✅ ⁵ | ➖ | ❌ | ❌ | ❌ |
-| Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ |
-| Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Tested on a real device** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | reading only |
+| | Livebox | Freebox | OpenWrt, main router | OpenWrt, access point | Xiaomi MiWiFi | SFR Box | ASUS | Bbox | FRITZ!Box | MikroTik | Ubiquiti UniFi | Others, through UPnP |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| Status and information | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ |
+| Connected devices, map | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Rename a device on the router ³ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ |
+| Block Internet for a device | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Wake-on-LAN | ✅ | ✅ | ✅ | ❌ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Turn Wi-Fi on or off | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ |
+| Guest Wi-Fi | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Change the Wi-Fi channel | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Change the Wi-Fi name and password | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Hide the Wi-Fi name | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Wi-Fi schedule | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Guest Wi-Fi duration | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi power and channel width | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Nearby Wi-Fi networks | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Disconnect a device from the Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Wi-Fi QR code and sharing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
+| Open and close ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Disable a rule without deleting it | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Firewall level | ✅ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Ping answer, DMZ | ✅ | ✅ | ✅ | ➖ | DMZ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Turn UPnP on or off | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| Range of addresses handed out | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| DynDNS, backup, restart history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi standards supported | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Ethernet ports: speed, live traffic | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
+| Call log (read-only) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Router name | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Services, router log, time zone | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Indicator lights | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Tested on a real device** | Livebox 5 | ❌ | ❌ | Xiaomi AX3000T | Mi Router 4A | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | reading only |
 
 1. Connection status and public IP address only.
 2. Devices on this router's own Wi-Fi only.
 3. When the router cannot store a name, the application can store it on the PC.
-4. Band by band.
+4. Band by band; on UniFi, network by network.
 5. If the `miniupnpd` package is installed.
+6. When the Xiaomi router is the main router, not an access point.
+7. Depending on the model.
+8. All ports counted together.
 
 **Known limitations**
 
-- On real devices, reading and renaming are the main functions verified so far. Support for Freebox, SFR Box and OpenWrt as main router is based on their documentation and has only been tested with simulated routers. Feedback from real models is welcome in the [Issues](../../issues).
-- "Others": Bbox, TP-Link, ASUS, Netgear and any router with UPnP enabled.
-- A router whose page only answers over HTTPS is not recognised yet.
-- The app contains no telephony command, and asks for confirmation before any action that causes an interruption.
+- On real devices, reading and renaming are the main functions verified so far. Support for Freebox, SFR Box, Bbox, ASUS, FRITZ!Box, MikroTik, Ubiquiti UniFi and OpenWrt as main router is based on their documentation and has only been tested with simulated routers. Feedback from real models is welcome in the [Issues](../../issues).
+- "Others": TP-Link, Netgear and any router with UPnP enabled.
+- A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
+- Ubiquiti: UniFi consoles and controller, with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
+- Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
+- The application asks for confirmation before any action that causes an interruption.
 
 ## Installation
 
 Two installers are available in the [latest release](../../releases/latest), for 64-bit Windows 10 and 11:
 
-- `…-x64-setup.exe`: classic installer
-- `…-x64.msi`: the same as a Windows Installer package (its screens are in French)
+- `…-setup.exe`: classic installer, for x64 and ARM64 PCs (the right version is chosen automatically)
+- `…-x64.msi`: Windows Installer package, x64 version only (its screens are in French); on an ARM PC with Windows 11, it runs through emulation
 
 Installation can cover the whole PC (default, requires an administrator account) or the current user only. As the files are not signed, Windows SmartScreen may display a warning: select "More info", then "Run anyway".
 
@@ -96,6 +124,7 @@ The application only communicates with the routers and devices on the local netw
 
 - Settings, last reads, log and scans: `%LOCALAPPDATA%\ControleReseau\`
 - Router passwords: Windows Credential Manager ("ControleReseau" service)
+- Call log: displayed only, never saved on the PC.
 - Wi-Fi keys: never saved by the app. A shared connection file is erased on exit; an image saved to Downloads stays there.
 
 ## Scanning with Nmap
@@ -110,7 +139,7 @@ cargo build --release
 ./installateurs/construire.ps1
 ```
 
-`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. The code and its comments are in French.
+`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. To add the ARM64 version: `cargo build --release --target aarch64-pc-windows-msvc`, then `construire.ps1 -ExeArm` followed by the path of the resulting executable. The code and its comments are in French.
 
 ## Credits
 

@@ -45,18 +45,31 @@ fn lire_page(http: &ureq::Agent, url: &str) -> Res<String> {
     http.get(url).call().map_err(|e| f!("Routeur injoignable : {e}" => "Router unreachable: {e}"))?.into_string().map_err(|e| e.to_string())
 }
 
-/// (type, adresse de commande) des services qui gèrent la connexion Internet.
-fn services(xml: &str, base: &str) -> Vec<(String, String)> {
+/// (type, adresse de commande) des services que `garder` accepte.
+pub fn services(xml: &str, base: &str, garder: impl Fn(&str) -> bool) -> Vec<(String, String)> {
     let Ok(d) = roxmltree::Document::parse(xml) else { return vec![] };
     let racine: String = base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
     let hote_base = hote(base);
     d.descendants().filter(|n| n.tag_name().name() == "service").filter_map(|n| {
         let t = |k: &str| n.children().find(|c| c.tag_name().name() == k).and_then(|c| c.text()).unwrap_or("").trim().to_string();
         let (genre, u) = (t("serviceType"), t("controlURL"));
-        if !["WANIPConnection", "WANPPPConnection"].iter().any(|k| genre.contains(k)) || u.is_empty() { return None; }
+        if !garder(&genre) || u.is_empty() { return None; }
         let u = if u.starts_with("http://") { u } else { format!("{racine}/{}", u.trim_start_matches('/')) };
         (hote(&u) == hote_base).then_some((genre, u))
     }).collect()
+}
+
+/// Ce qui gère la connexion Internet.
+fn internet(genre: &str) -> bool { ["WANIPConnection", "WANPPPConnection"].iter().any(|k| genre.contains(k)) }
+
+pub fn enveloppe(service: &str, nom: &str, params: &[(&str, String)]) -> String {
+    let p: String = params.iter().map(|(k, v)| format!("<{k}>{}</{k}>", proteger(v))).collect();
+    format!("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{nom} xmlns:u=\"{service}\">{p}</u:{nom}></s:Body></s:Envelope>")
+}
+
+/// Toutes les valeurs d'une réponse SOAP, par nom de balise.
+pub fn champs(xml: &str) -> BTreeMap<String, String> {
+    roxmltree::Document::parse(xml).map(|d| d.descendants().filter(|n| n.is_element()).map(|n| (n.tag_name().name().to_string(), n.text().unwrap_or("").trim().to_string())).collect()).unwrap_or_default()
 }
 
 fn proteger(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }
@@ -68,16 +81,14 @@ impl Upnp {
 
     /// Commande SOAP. L'erreur commence par le code UPnP quand la box en donne un.
     fn commande(&self, s: &(String, String), nom: &str, params: &[(&str, String)]) -> Res<BTreeMap<String, String>> {
-        let p: String = params.iter().map(|(k, v)| format!("<{k}>{}</{k}>", proteger(v))).collect();
-        let corps = format!("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{nom} xmlns:u=\"{}\">{p}</u:{nom}></s:Body></s:Envelope>", s.0);
+        let corps = enveloppe(&s.0, nom, params);
         let r = match self.http.post(&s.1).set("Content-Type", "text/xml; charset=\"utf-8\"").set("SOAPAction", &format!("\"{}#{nom}\"", s.0)).send_string(&corps) {
             Ok(r) | Err(ureq::Error::Status(_, r)) => r,
             Err(e) => return Err(f!("Routeur injoignable : {e}" => "Router unreachable: {e}")),
         };
         let code = r.status();
         let x = r.into_string().map_err(|e| e.to_string())?;
-        let champs: BTreeMap<String, String> = roxmltree::Document::parse(&x).map(|d| d.descendants().filter(|n| n.is_element())
-            .map(|n| (n.tag_name().name().to_string(), n.text().unwrap_or("").trim().to_string())).collect()).unwrap_or_default();
+        let champs = champs(&x);
         if let Some(c) = champs.get("errorCode") {
             return Err(format!("{c} : {}", match c.as_str() { "718" => tr("ce port est déjà pris par un autre appareil", "this port is already used by another device"), "606" => tr("la box refuse les changements par UPnP", "the router refuses changes through UPnP"), "725" => tr("la box n'accepte que des ouvertures permanentes", "the router only accepts permanent openings"),
                 _ => champs.get("errorDescription").map_or(tr("refusé par la box", "refused by the router"), |s| s) }));
@@ -96,7 +107,7 @@ impl Routeur for Upnp {
         let ip: Ipv4Addr = self.ip.parse().map_err(|_| tr("Adresse invalide", "Invalid address"))?;
         // L'adresse de la description change souvent au redémarrage de la box.
         let url = match &self.page { Some(u) => u.clone(), None => chercher(Some(ip)).remove(&ip).ok_or(tr("Routeur injoignable, ou UPnP désactivé dessus", "Router unreachable, or UPnP disabled on it"))? };
-        let l = services(&lire_page(&self.http, &url)?, &url);
+        let l = services(&lire_page(&self.http, &url)?, &url, internet);
         let connecte = l.iter().find(|s| self.commande(s, "GetStatusInfo", &[]).is_ok_and(|r| r.get("NewConnectionStatus").is_some_and(|x| x == "Connected")));
         self.service = Some(connecte.or(l.first()).cloned().ok_or(tr("Cette box ne permet pas de gérer les ports par UPnP", "This router does not allow port management through UPnP"))?);
         Ok(())
@@ -156,9 +167,9 @@ mod tests {
     fn commandes_hors_de_la_box_refusees() {
         let x = |u: &str| format!("<root><service><serviceType>urn:x:WANIPConnection:1</serviceType><controlURL>{u}</controlURL></service></root>");
         let b = "http://192.168.1.254:5000/a/desc.xml";
-        assert_eq!(services(&x("/ctl"), b)[0].1, "http://192.168.1.254:5000/ctl");
-        assert_eq!(services(&x("http://192.168.1.254:80/c"), b).len(), 1);
-        assert!(services(&x("http://8.8.8.8/c"), b).is_empty());
+        assert_eq!(services(&x("/ctl"), b, internet)[0].1, "http://192.168.1.254:5000/ctl");
+        assert_eq!(services(&x("http://192.168.1.254:80/c"), b, internet).len(), 1);
+        assert!(services(&x("http://8.8.8.8/c"), b, internet).is_empty());
     }
 
     #[test]

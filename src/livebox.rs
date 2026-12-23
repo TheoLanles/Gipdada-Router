@@ -69,9 +69,17 @@ impl Livebox {
                 return Err(f!("{service}.{methode} : {} {}" => "{service}.{methode}: {} {}", txt(&e["description"]), txt(&e["info"])));
             }
             if code >= 400 { return Err(f!("{service}.{methode} : erreur HTTP {code}" => "{service}.{methode}: HTTP error {code}")); }
+            // Service absent de ce modèle : l'erreur est posée à la racine de la réponse.
+            if v["error"].is_number() && v["description"].is_string() { return Err(f!("{service} : non disponible sur ce modèle" => "{service}: not available on this model")); }
             return Ok(v);
         }
         Err(tr("Session refusée", "Session rejected").into())
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn brut(&mut self, service: &str, methode: &str, params: &str) -> Res<String> {
+        if !["get", "list"].iter().any(|m| methode.starts_with(m)) { return Err("lecture seule".into()); }
+        Ok(self.appel(service, methode, serde_json::from_str(params).map_err(|e| e.to_string())?)?.to_string())
     }
 
     fn planning(&mut self) -> Res<Vec<Value>> {
@@ -111,7 +119,40 @@ impl Livebox {
             }
             Err(x) => e.avertissements.push(x),
         }
+        // Présent seulement quand la fibre arrive dans la box elle-même.
+        if let Ok(g) = self.appel("NeMo.Intf.veip0", "getMIBs", json!({"mibs": "gpon"})) { e.infos.extend(fibre(&g["status"]["gpon"]["veip0"])); }
         Ok(())
+    }
+
+    fn les_prises(&mut self) -> Res<Vec<Prise>> {
+        let m = self.appel("NeMo.Intf.lan", "getMIBs", json!({"mibs": "eth || base"}))?;
+        let mut l = lire_prises(&m["status"]);
+        for (id, p) in &mut l {
+            let s = self.appel(&format!("NeMo.Intf.{id}"), "getNetDevStats", json!({}))?;
+            (p.recu, p.envoye) = (nombre(&s["status"]["RxBytes"]).unwrap_or(0) as u64, nombre(&s["status"]["TxBytes"]).unwrap_or(0) as u64);
+        }
+        Ok(l.into_iter().map(|x| x.1).collect())
+    }
+
+    /// Téléphone : des lectures seulement (« get… » et « list… »), rien qui décroche, sonne ou efface.
+    fn lire_telephone(&mut self, e: &mut Etat) {
+        let Ok(a) = self.appel("VoiceService.VoiceApplication", "getCallList", json!({})) else { return };
+        let contacts = self.appel("Phonebook", "getAllContacts", json!({})).unwrap_or_default();
+        let lignes = self.appel("VoiceService.VoiceApplication", "listTrunks", json!({})).unwrap_or_default();
+        let prises = self.appel("VoiceService.VoiceApplication", "listHandsets", json!({})).unwrap_or_default();
+        e.telephone = Some(telephone(&a["status"], &contacts["status"], &lignes["status"], &prises["status"]));
+    }
+
+    /// Réglages annexes : un modèle qui ne les a pas ne donne pas d'avertissement.
+    fn lire_systeme(&mut self, e: &mut Etat) {
+        e.prises = self.les_prises().unwrap_or_default();
+        if let Ok(v) = self.appel("NMC.Reboot.Reboot", "get", json!({})) { e.redemarrages = redemarrages(&v["status"]); }
+        if let Ok(v) = self.appel("NMC.NetworkConfig", "get", json!({})) { e.sauvegarde = v["status"]["Enable"].as_bool().map(|auto| Sauvegarde { auto, date: date(&v["status"]["ConfigDate"]) }); }
+        if let (Ok(a), Ok(h), Ok(s)) = (self.appel("DynDNS", "getGlobalEnable", json!({})), self.appel("DynDNS", "getHosts", json!({})), self.appel("DynDNS", "getServices", json!({}))) {
+            // La réponse contient aussi le mot de passe du service : il n'est ni gardé ni affiché.
+            e.dyndns = a["status"].as_bool().map(|actif| DynDns { actif, services: s["status"].as_array().into_iter().flatten().map(txt).collect(),
+                hotes: h["status"].as_array().into_iter().flatten().map(|h| HoteDns { service: txt(&h["service"]), nom: txt(&h["hostname"]), utilisateur: txt(&h["username"]), etat: txt(&h["status"]), date: date(&h["last_update"]) }).collect() });
+        }
     }
 
     fn lire_internet(&mut self, e: &mut Etat) {
@@ -124,9 +165,11 @@ impl Livebox {
                     ("Adresse IPv4".into(), txt(&w["IPAddress"])),
                     ("Adresse IPv6".into(), txt(&w["IPv6Address"])),
                 ]);
+                e.infos.extend([("Préfixe IPv6", "IPv6DelegatedPrefix"), ("Passerelle Internet", "RemoteGateway"), ("Serveurs DNS", "DNSServers")].into_iter().map(|(n, k)| (n.into(), txt(&w[k]).replace(',', "\n"))).filter(|x: &(String, String)| !x.1.is_empty()));
             }
             Err(x) => e.avertissements.push(x),
         }
+        if let Ok(v) = self.appel("NMC.OrangeTV", "getIPTVStatus", json!({})) { e.infos.push(("Télévision".into(), if v["data"]["IPTVStatus"] == "Available" { "Disponible" } else { "Indisponible" }.into())); }
     }
 
     fn lire_appareils(&mut self, e: &mut Etat) {
@@ -138,7 +181,7 @@ impl Livebox {
     }
 
     fn lire_wifi(&mut self, e: &mut Etat) {
-        match self.appel("NeMo.Intf.lan", "getMIBs", json!({"mibs": "wlanradio || wlanvap"})) {
+        match self.appel("NeMo.Intf.lan", "getMIBs", json!({"mibs": "wlanradio || wlanvap || base"})) {
             Ok(v) => e.radios = lire_radios(&v["status"]),
             Err(x) => e.avertissements.push(x),
         }
@@ -147,9 +190,10 @@ impl Livebox {
             Err(x) => e.avertissements.push(x),
         }
         match self.appel("NMC.Guest", "get", json!({})) {
-            Ok(v) => e.invite = v["status"]["Enable"].as_bool(),
+            Ok(v) => { e.invite = v["status"]["Enable"].as_bool(); e.invite_fin = if e.invite == Some(true) && nombre(&v["status"]["ActivationTimeout"]).unwrap_or(0) > 0 { date(&v["status"]["ValidTime"]) } else { String::new() }; }
             Err(x) => e.avertissements.push(x),
         }
+        if let Ok(p) = self.appel("PowerManagement", "getProfiles", json!({"profiles": ["WiFi"]})) { e.horaires = horaires(&p["status"]["WiFi"]); }
     }
 
     fn lire_regles(&mut self, e: &mut Etat) {
@@ -193,11 +237,96 @@ impl Livebox {
         }
     }
 
+    /// Applique les mêmes réglages au réseau principal de chaque radio demandée.
+    fn regler_reseaux(&mut self, ids: &[String], mib: &str, v: Value) -> Res<()> {
+        let m = self.appel("NeMo.Intf.lan", "getMIBs", json!({"mibs": "wlanradio || wlanvap"}))?["status"].clone();
+        let vaps: serde_json::Map<String, Value> = reseaux(&m).into_iter().filter(|r| ids.iter().any(|i| i == r.0) && !r.2.is_empty()).map(|r| (r.2.to_string(), v.clone())).collect();
+        if vaps.is_empty() || vaps.len() != ids.len() { return Err(tr("Radio introuvable", "Radio not found").into()); }
+        self.appel("NeMo.Intf.lan", "setWLANConfig", json!({"mibs": {mib: vaps}}))?;
+        Ok(())
+    }
+
+    fn changer_reseau(&mut self, ids: &[String], nom: &str, cle: Option<&Secret>) -> Res<()> {
+        if let Some(x) = verifier_reseau(nom, cle.map(|c| c.0.as_str())) { return Err(x.into()); }
+        let m = self.appel("NeMo.Intf.lan", "getMIBs", json!({"mibs": "wlanradio || wlanvap"}))?["status"].clone();
+        let l = reseaux(&m);
+        let unique = |noms: Vec<String>| noms.windows(2).all(|n| n[0] == n[1]);
+        let avant = unique(l.iter().map(|r| txt(&r.3["SSID"])).collect());
+        let apres = unique(l.iter().map(|r| if ids.iter().any(|i| i == r.0) { nom.into() } else { txt(&r.3["SSID"]) }).collect());
+        let mut v = json!({"SSID": nom});
+        if let Some(c) = cle { v["Security"] = json!({"KeyPassPhrase": c.0}); }
+        // La box doit savoir si toutes les bandes portent le même nom.
+        if avant != apres { self.appel("NMC.Wifi", "set", json!({"ConfigurationMode": apres}))?; }
+        let r = self.regler_reseaux(ids, "wlanvap", v);
+        if r.is_err() && avant != apres { let _ = self.appel("NMC.Wifi", "set", json!({"ConfigurationMode": avant})); }
+        r
+    }
+
+    fn programmer(&mut self, h: &Horaires) -> Res<()> {
+        if h.actif && h.coupures.is_empty() { return Err(tr("Aucune coupure à programmer", "No switch-off to schedule").into()); }
+        if !h.coupures.is_empty() { self.appel("PowerManagement", "setScheduledProfiles", json!({"profiles": [{"profile": "WiFi", "activate": true, "type": "Weekly", "schedules": programme(&h.coupures)}]}))?; }
+        // « enable » doit rester vrai : à faux, cette commande éteindrait le Wi-Fi au lieu du programme.
+        if !h.actif { self.appel("PowerManagement", "setProfiles", json!({"profiles": [{"profile": "WiFi", "enable": true}]}))?; }
+        let s = self.appel("Scheduler", "getCompleteSchedules", json!({"type": "WLAN"}))?["data"]["scheduleInfo"][0].clone();
+        if s.is_object() { self.appel("Scheduler", "addSchedule", json!({"type": "WLAN", "info": {"base": s["base"], "def": s["def"], "ID": s["ID"], "schedule": s["schedule"], "enable": h.actif, "override": ""}}))?; }
+        Ok(())
+    }
+
     fn regle(&mut self, id: &str) -> Res<Value> {
         let v = self.appel("Firewall", "getPortForwarding", json!({}))?;
         v["status"].as_object().and_then(|o| o.values().find(|r| r["Id"] == id)).cloned()
             .ok_or_else(|| tr("Cette règle n'existe plus", "This rule no longer exists").into())
     }
+}
+
+/// Signal de la fibre, donné en millièmes de dBm.
+fn fibre(g: &Value) -> Vec<(String, String)> {
+    let mut l = vec![];
+    if let Some(r) = nombre(&g["SignalRxPower"]).filter(|r| *r < 0).map(|r| r as f64 / 1000.0) {
+        // Limites de la norme GPON (classe B+) : de -27 à -8 dBm.
+        l.push(("Signal fibre reçu".into(), format!("{r:.1} dBm{}", if (-25.0..=-8.0).contains(&r) { " (bon)" } else if (-27.0..=-8.0).contains(&r) { " (faible)" } else { " (hors limites)" })));
+    }
+    if let Some(t) = nombre(&g["Temperature"]).filter(|t| (1..150).contains(t)) { l.push(("Température du module fibre".into(), format!("{t} °C"))); }
+    l
+}
+
+/// Le plus récent d'abord. Un démarrage ordinaire (« NMC ») s'explique par la raison de l'arrêt d'avant, quand la box l'a notée.
+fn redemarrages(v: &Value) -> Vec<(String, String)> {
+    let mut l: Vec<&Value> = v.as_object().into_iter().flatten().map(|x| x.1).filter(|r| !date(&r["BootDate"]).is_empty()).collect();
+    l.sort_by_key(|r| txt(&r["BootDate"]));
+    (0..l.len()).rev().map(|i| {
+        let arret = if i > 0 && l[i]["BootReason"] == "NMC" { txt(&l[i - 1]["ShutdownReason"]) } else { String::new() };
+        (date(&l[i]["BootDate"]), if arret.is_empty() { txt(&l[i]["BootReason"]) } else { arret })
+    }).collect()
+}
+
+const SEMAINE: u32 = 7 * 1440;
+
+/// Programme hebdomadaire de la box (« à telle heure, allume ou éteins ») vers des coupures.
+fn horaires(p: &Value) -> Option<Horaires> {
+    let actif = p["Type"].as_str()? == "Scheduled";
+    let mut l: Vec<(u32, bool)> = p["Scheduler"]["Schedules"].as_object().into_iter().flatten().filter_map(|(_, s)| {
+        let jour = nombre(&s["Day"]).filter(|j| (1..=7).contains(j))? as u32;
+        Some(((jour - 1) * 1440 + nombre(&s["Hour"])? as u32 * 60 + nombre(&s["Minute"])? as u32, s["Enable"] == true))
+    }).collect();
+    l.sort();
+    let mut coupures = vec![];
+    for (i, (debut, _)) in l.iter().enumerate().filter(|(i, x)| !x.1 && l[(i + l.len() - 1) % l.len()].1) {
+        let Some(fin) = (1..l.len()).map(|k| l[(i + k) % l.len()]).find(|x| x.1).map(|x| x.0) else { continue };
+        // Plus d'un jour d'affilée : l'app ne sait pas le montrer, elle ne propose pas de le modifier.
+        if (fin + SEMAINE - debut) % SEMAINE > 1440 { return None; }
+        coupures.push(Coupure { jour: (debut / 1440 + 1) as u8, debut: (debut % 1440) as u16, fin: (fin % 1440) as u16 });
+    }
+    Some(Horaires { actif, coupures })
+}
+
+/// L'inverse : la liste attendue par « setScheduledProfiles ».
+fn programme(l: &[Coupure]) -> Vec<Value> {
+    let pas = |m: u32, on: bool| { let m = m % SEMAINE; json!({"Day": m / 1440 + 1, "Hour": m % 1440 / 60, "Minute": m % 60, "Second": 0, "enable": on}) };
+    l.iter().flat_map(|c| {
+        let jour = (c.jour as u32 - 1) * 1440;
+        [pas(jour + c.debut as u32, false), pas(jour + c.fin as u32 + if c.fin <= c.debut { 1440 } else { 0 }, true)]
+    }).collect()
 }
 
 /// « webui_npm80 » → « npm80 » : l'API d'écriture attend le nom sans l'origine.
@@ -243,22 +372,37 @@ fn liaison(itf: &str, bande: &str, etiquettes: &str) -> String {
 }
 
 /// Réseau diffusé par une radio : nom connu, sinon nom qui dit la bande, sinon le réseau principal de même rang.
-fn reseau_de<'a>(vaps: &'a Value, bande: &str, rang: usize) -> &'a Value {
+fn reseau_de<'a>(vaps: &'a Value, bande: &str, rang: usize) -> (&'a str, &'a Value) {
     let (connu, mot) = match bande.chars().next() { Some('2') => ("wl0", "2g"), Some('6') => ("wl2", "6g"), _ => ("eth4", "5g") };
-    if !vaps[connu].is_null() { return &vaps[connu]; }
-    let Some(l) = vaps.as_object() else { return &Value::Null };
+    let Some(l) = vaps.as_object() else { return ("", &Value::Null) };
+    if let Some((k, v)) = l.get_key_value(connu) { return (k, v); }
     // Le Wi-Fi invité n'est pas « Primary ».
     let principaux: Vec<_> = l.iter().filter(|(k, v)| v["EssIdentifier"] == "Primary" || (v["EssIdentifier"].is_null() && !k.contains("guest"))).collect();
-    principaux.iter().find(|(k, _)| k.to_lowercase().contains(mot)).or_else(|| principaux.get(rang)).map_or(&Value::Null, |x| x.1)
+    principaux.iter().find(|(k, _)| k.to_lowercase().contains(mot)).or_else(|| principaux.get(rang)).map_or(("", &Value::Null), |x| (x.0.as_str(), x.1))
 }
 
-fn date(v: &Value) -> String {
-    // « 2026-12-22T07:34:40Z » → « 22/12/2026 07:34 UTC »
+/// (radio, bande, réseau diffusé, ses réglages)
+fn reseaux(m: &Value) -> Vec<(&str, String, &str, &Value)> {
+    m["wlanradio"].as_object().into_iter().flatten().enumerate().map(|(rang, (id, r))| {
+        let bande = txt(&r["OperatingFrequencyBand"]);
+        let (cle, vap) = reseau_de(&m["wlanvap"], &bande, rang);
+        (id.as_str(), bande, cle, vap)
+    }).collect()
+}
+
+#[link(name = "kernel32")]
+extern "system" { fn SystemTimeToTzSpecificLocalTime(zone: *const u8, utc: *const [u16; 8], locale: *mut [u16; 8]) -> i32; }
+
+/// « 2026-12-22T07:34:40Z » → « 22/12/2026 08:34 », à l'heure de ce PC.
+pub(crate) fn date(v: &Value) -> String {
     let s = txt(v);
-    match (s.get(0..4), s.get(5..7), s.get(8..10), s.get(11..16)) {
-        (Some(a), Some(m), Some(j), Some(h)) if a != "0001" => format!("{j}/{m}/{a} {h} UTC"),
-        _ => String::new(),
-    }
+    let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<u16>().ok());
+    // Année, mois, jour de la semaine (ignoré), jour, heure, minute, seconde, milliseconde.
+    let (Some(a), Some(m), Some(j), Some(h), Some(min)) = (n(0, 4).filter(|a| *a > 1970), n(5, 7), n(8, 10), n(11, 13), n(14, 16)) else { return String::new() };
+    let utc = [a, m, 0, j, h, min, 0, 0];
+    let mut t = utc;
+    if s.ends_with('Z') && unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut t) } == 0 { t = utc; }
+    format!("{:02}/{:02}/{} {:02}:{:02}", t[3], t[1], t[0], t[4], t[5])
 }
 
 fn details(d: &Value) -> Vec<(String, String)> {
@@ -271,21 +415,58 @@ fn details(d: &Value) -> Vec<(String, String)> {
         .into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_string(), v)).collect()
 }
 
+/// Fin d'un numéro, la même avec « 0 » ou « +33 » devant.
+fn fin(n: &str) -> String { let c: Vec<char> = n.chars().filter(|c| c.is_ascii_digit()).collect(); c[c.len().saturating_sub(9)..].iter().collect() }
+
+fn telephone(appels: &Value, contacts: &Value, lignes: &Value, prises: &Value) -> Telephone {
+    let liste = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    // Dans son carnet, la box range le numéro dans « name ».
+    let noms: Vec<(String, String)> = liste(contacts).iter().flat_map(|c| {
+        let nom = txt(&c["name"]).trim_start_matches("N:").split(';').filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+        let nom = Some(txt(&c["formattedName"])).filter(|n| !n.is_empty()).unwrap_or(nom);
+        liste(&c["telephoneNumbers"]).iter().map(|t| (fin(&txt(&t["name"])), nom.clone())).collect::<Vec<_>>()
+    }).filter(|x| x.0.len() == 9).collect();
+    let mut l = liste(appels);
+    l.sort_by_key(|a| std::cmp::Reverse(txt(&a["startTime"])));
+    Telephone {
+        appels: l.iter().map(|a| {
+            let (numero, nom) = (txt(&a["remoteNumber"]), txt(&a["remoteName"]));
+            let connu = noms.iter().find(|n| n.0 == fin(&numero)).map(|n| n.1.clone());
+            Appel { entrant: a["callOrigin"] != "local", manque: a["callOrigin"] != "local" && a["callType"] == "missed", nom: connu.unwrap_or(nom), numero, date: date(&a["startTime"]), duree: nombre(&a["duration"]).unwrap_or(0) }
+        }).collect(),
+        lignes: liste(lignes).iter().flat_map(|t| liste(&t["trunk_lines"])).filter(|t| t["enable"] == "Enabled").map(|t| Ligne { nom: "Ligne".into(), numero: txt(&t["directoryNumber"]), marche: t["status"] == "Up" })
+            .chain(liste(prises).iter().filter(|p| p["enable"] == "Enabled").map(|p| Ligne { nom: format!("Prise {}", txt(&p["name"]).trim_start_matches("FXS")), numero: String::new(), marche: p["status"] == "Up" })).collect(),
+    }
+}
+
+/// Prises du switch, sans les liens internes vers les puces Wi-Fi, qui portent aussi un nom de prise.
+fn lire_prises(m: &Value) -> Vec<(String, Prise)> {
+    let mut l: Vec<(String, Prise)> = m["eth"].as_object().into_iter().flatten().filter(|(id, _)| !txt(&m["base"][id]["Flags"]).contains("wlanvap")).map(|(id, p)| {
+        let v = |k: &str| nombre(&p[k]).filter(|n| *n > 0).unwrap_or(0) as u32;
+        let nom = id.to_lowercase().strip_prefix("eth").and_then(|n| n.parse::<u32>().ok()).map_or(id.clone(), |n| format!("Port {}", n + 1));
+        (id.clone(), Prise { nom, branchee: v("CurrentBitRate") > 0, vitesse: debit(v("CurrentBitRate")), max: v("MaxBitRateSupported"), ..Default::default() })
+    }).collect();
+    l.sort_by(|a, b| a.1.nom.cmp(&b.1.nom));
+    l
+}
+
 pub fn lire_radios(m: &Value) -> Vec<Radio> {
-    m["wlanradio"].as_object().into_iter().flatten().enumerate().map(|(rang, (id, r))| {
-        let bande = txt(&r["OperatingFrequencyBand"]);
-        let vap = reseau_de(&m["wlanvap"], &bande, rang);
+    reseaux(m).into_iter().map(|(id, bande, cle_vap, vap)| {
+        let r = &m["wlanradio"][id];
         Radio {
             cachee: vap["SSIDAdvertisementEnabled"] == false,
             cle: match vap["Security"]["ModeEnabled"].as_str() { Some("None") => Some(Secret::default()), Some(_) => vap["Security"]["KeyPassPhrase"].as_str().filter(|k| !k.is_empty()).map(|k| Secret(k.into())), None => None },
-            id: id.clone(),
+            id: id.into(),
             ssid: txt(&vap["SSID"]),
             canal: nombre(&r["Channel"]).unwrap_or(0) as u32,
+            normes: txt(&r["OperatingStandards"]),
+            debit: nombre(&r["MaxBitRate"]).filter(|n| *n > 0).unwrap_or(0) as u32,
             auto: r["AutoChannelEnable"] == true,
             largeur: txt(&r["CurrentOperatingChannelBandwidth"]),
             canaux: txt(&r["PossibleChannels"]).split(',').filter_map(|c| c.trim().parse().ok()).collect(),
-            active: r["RadioStatus"] == "Up",
+            active: r["RadioStatus"] == "Up" && m["base"][cle_vap]["Enable"] != false,
             bande,
+            ..Default::default()
         }
     }).collect()
 }
@@ -298,7 +479,8 @@ impl Routeur for Livebox {
         self.login()
     }
 
-    fn etapes(&self) -> usize { 7 }
+    fn etapes(&self) -> usize { 9 }
+    fn lire_prises(&mut self) -> Res<Vec<Prise>> { self.les_prises() }
 
     /// Les deux lectures lentes (jusqu'à 20 s chacune) viennent en dernier.
     fn lire_etape(&mut self, n: usize, e: &mut Etat) -> Res<()> {
@@ -308,7 +490,9 @@ impl Routeur for Livebox {
             2 => self.lire_regles(e),
             3 => self.lire_parefeu(e),
             4 => self.lire_dhcp(e),
-            5 => self.lire_internet(e),
+            5 => self.lire_systeme(e),
+            6 => self.lire_internet(e),
+            7 => self.lire_telephone(e),
             _ => self.lire_appareils(e),
         }
         Ok(())
@@ -317,16 +501,18 @@ impl Routeur for Livebox {
     fn relire(&mut self, a: &Action, e: &mut Etat) -> Res<()> {
         e.avertissements.clear();
         match a {
-            Action::Wifi(_) | Action::Invite(_) | Action::Canal(..) | Action::Radio(..) => self.lire_wifi(e),
+            Action::Wifi(_) | Action::Invite(_) | Action::InviteDuree(_) | Action::Canal(..) | Action::Radio(..) | Action::Reseau(..) | Action::Cacher(..) | Action::Horaires(_) => self.lire_wifi(e),
             Action::RegleActive(..) | Action::SupprimerRegle(_) | Action::AjouterRegle(_) => self.lire_regles(e),
             Action::Parefeu(..) | Action::Ping(..) | Action::Upnp(_) | Action::Dmz(_) => self.lire_parefeu(e),
-            Action::Reserver(..) | Action::Liberer(_) => self.lire_dhcp(e),
+            Action::Reserver(..) | Action::Liberer(_) | Action::Plage(..) => self.lire_dhcp(e),
+            Action::DynDns(_) | Action::AjouterDns(_) | Action::SupprimerDns(_) | Action::Sauvegarder => self.lire_systeme(e),
+            Action::Oublier(mac) => e.clients.retain(|c| c.mac != *mac),
             Action::Bloquer(..) => {
                 let b = self.bloques(e);
                 if e.avertissements.is_empty() { for c in &mut e.clients { c.bloque = b.contains(&c.mac); } }
             }
             Action::Renommer(mac, nom) => for c in e.clients.iter_mut().filter(|c| c.mac == *mac) { c.nom = nom.clone(); },
-            Action::Reveiller(_) | Action::Redemarrer => {}
+            _ => {}
         }
         Ok(())
     }
@@ -337,7 +523,34 @@ impl Routeur for Livebox {
                 self.appel("PowerManagement", "setProfiles", json!({"profiles": [{"profile": "WiFi", "enable": on}]}))?;
                 self.appel("NMC.Wifi", "set", json!({"Enable": on, "Status": on}))?;
             }
-            Action::Invite(on) => { self.appel("NMC.Guest", "set", json!({"Enable": on}))?; }
+            Action::Invite(on) => {
+                self.appel("NMC.Guest", "set", json!({"Enable": on}))?;
+                // Une minuterie d'avant l'éteindrait plus tard sans prévenir. Son absence n'est pas une erreur.
+                let _ = self.appel("NMC.WlanTimer", "disableActivationTimer", json!({"InterfaceName": "guest"}));
+            }
+            Action::InviteDuree(h) => {
+                self.appel("NMC.Guest", "set", json!({"Enable": true}))?;
+                self.appel("NMC.WlanTimer", "setActivationTimer", json!({"Timeout": h, "InterfaceName": "guest"}))?;
+            }
+            Action::Radio(id, on) => self.regler_reseaux(std::slice::from_ref(id), "penable", json!({"Enable": on, "PersistentEnable": on, "Status": on}))?,
+            Action::Cacher(id, oui) => self.regler_reseaux(std::slice::from_ref(id), "wlanvap", json!({"SSIDAdvertisementEnabled": !oui}))?,
+            Action::Reseau(ids, nom, cle) => self.changer_reseau(ids, nom, cle.as_ref())?,
+            Action::Horaires(h) => self.programmer(h)?,
+            Action::Plage(a, b) => {
+                let v = self.appel("NMC", "getLANIP", json!({}))?["data"].clone();
+                let masque: std::net::Ipv4Addr = txt(&v["Netmask"]).parse().map_err(|_| tr("Réglages du réseau illisibles", "Unreadable network settings"))?;
+                if let Some(x) = verifier_plage(a, b, &txt(&v["Address"])) { return Err(x.into()); }
+                // L'adresse de la box et le masque sont renvoyés tels quels.
+                self.appel("NetMaster.LAN.default.Bridge.lan", "setIPv4", json!({"Address": v["Address"], "Netmask": v["Netmask"], "PrefixLength": u32::from(masque).count_ones(),
+                    "DHCPEnable": v["DHCPEnable"], "DHCPMinAddress": a, "DHCPMaxAddress": b}))?;
+                let n = self.appel("NMC", "getLANIP", json!({}))?["data"].clone();
+                if n["DHCPMinAddress"] != a.as_str() || n["DHCPMaxAddress"] != b.as_str() { return Err(tr("La Livebox n'a pas pris en compte la plage", "The Livebox did not apply the range").into()); }
+            }
+            Action::DynDns(on) => { self.appel("DynDNS", "setGlobalEnable", json!({"enable": on}))?; }
+            Action::AjouterDns(n) => { self.appel("DynDNS", "addHost", json!({"service": n.service, "username": n.utilisateur, "hostname": n.nom, "password": n.mdp.0}))?; }
+            Action::SupprimerDns(n) => { self.appel("DynDNS", "delHost", json!({"hostname": n}))?; }
+            Action::Sauvegarder => { self.appel("NMC.NetworkConfig", "launchNetworkBackup", json!({"delay": true}))?; }
+            Action::Oublier(mac) => { self.appel("Devices", "destroyDevice", json!({"key": mac}))?; }
             Action::Canal(id, canal) => {
                 // On renvoie le mode et la largeur actuels pour ne changer que le canal.
                 let m = self.appel("NeMo.Intf.lan", "getMIBs", json!({"mibs": "wlanradio"}))?;
@@ -410,7 +623,7 @@ impl Routeur for Livebox {
                 }
             }
             Action::Redemarrer => { self.appel("NMC", "reboot", json!({"reason": "GUI_Reboot"}))?; }
-            Action::Radio(..) => return Err(tr("Non disponible sur la Livebox", "Not available on the Livebox").into()),
+            _ => return Err(tr("Non disponible sur cet appareil", "Not available on this device").into()),
         }
         Ok(tr("Commande acceptée par la Livebox", "Command accepted by the Livebox").into())
     }
@@ -419,6 +632,18 @@ impl Routeur for Livebox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_appels_et_les_prises() {
+        let a = json!([{"callOrigin": "local", "callType": "succeeded", "duration": 70, "remoteNumber": "0611111111", "startTime": "2026-01-01T10:00:00Z"}, {"callOrigin": "SIP", "callType": "missed", "duration": 0, "remoteNumber": "0622222222", "startTime": "2026-01-02T10:00:00Z"}]);
+        let c = json!([{"formattedName": "Léa", "telephoneNumbers": [{"name": "+33622222222"}]}]);
+        let t = telephone(&a, &c, &json!([{"trunk_lines": [{"enable": "Enabled", "status": "Up", "directoryNumber": "+33900000000"}, {"enable": "Disabled"}]}]), &json!([{"enable": "Enabled", "name": "FXS1", "status": "Up"}]));
+        assert_eq!(t.appels.iter().map(|a| (a.nom.as_str(), a.entrant, a.manque, a.duree)).collect::<Vec<_>>(), [("Léa", true, true, 0), ("", false, false, 70)]);
+        assert_eq!(t.lignes.iter().map(|l| (l.nom.as_str(), l.marche)).collect::<Vec<_>>(), [("Ligne", true), ("Prise 1", true)]);
+        // eth4 est le lien interne vers la puce Wi-Fi.
+        let m = json!({"eth": {"eth0": {"CurrentBitRate": 1000, "MaxBitRateSupported": 2500}, "eth1": {"CurrentBitRate": -1, "MaxBitRateSupported": 1000}, "eth4": {"CurrentBitRate": -1}}, "base": {"eth0": {"Flags": "eth up"}, "eth4": {"Flags": "eth wlanvap up"}}});
+        assert_eq!(lire_prises(&m).into_iter().map(|(i, p)| (i, p.nom, p.branchee, p.max)).collect::<Vec<_>>(), [("eth0".into(), "Port 1".into(), true, 2500), ("eth1".to_string(), "Port 2".to_string(), false, 1000)]);
+    }
     #[test]
     fn noms_de_regles() {
         assert_eq!(nom_court("webui_npm80", "webui"), "npm80");
@@ -440,6 +665,56 @@ mod tests {
         let v = json!({"wlanradio": {"a": {"OperatingFrequencyBand": "2.4GHz"}, "b": {"OperatingFrequencyBand": "5GHz"}},
             "wlanvap": {"vap2g0guest": {"SSID": "invite", "EssIdentifier": "Guest"}, "vap2g0priv": {"SSID": "deux", "EssIdentifier": "Primary"}, "vap5g0priv": {"SSID": "cinq", "EssIdentifier": "Primary"}}});
         assert_eq!(lire_radios(&v).iter().map(|r| r.ssid.clone()).collect::<Vec<_>>(), ["deux", "cinq"]);
+    }
+    #[test]
+    fn programme_du_wifi() {
+        let e = |j: u32, h: u32, on: bool| json!({"Day": j, "Hour": h, "Minute": 30, "Second": 0, "Enable": on});
+        let p = json!({"Type": "Scheduled", "Scheduler": {"Schedules": {"1": e(1, 1, false), "2": e(1, 4, true), "3": e(7, 23, false), "4": e(5, 22, false), "5": e(6, 6, true)}}});
+        // Dimanche 23 h 30 : rien ne rallume avant lundi 4 h 30, et la coupure du lundi est déjà dedans.
+        let h = horaires(&p).unwrap();
+        assert!(h.actif);
+        assert_eq!(h.coupures, [Coupure { jour: 5, debut: 1350, fin: 390 }, Coupure { jour: 7, debut: 1410, fin: 270 }]);
+        // Aller et retour : le programme écrit se relit à l'identique.
+        let relu: serde_json::Map<String, Value> = programme(&h.coupures).into_iter().enumerate().map(|(i, mut v)| { v["Enable"] = v["enable"].take(); (i.to_string(), v) }).collect();
+        assert_eq!(horaires(&json!({"Type": "Scheduled", "Scheduler": {"Schedules": relu}})).unwrap(), h);
+        assert_eq!(horaires(&json!({"Type": "Permanent"})).unwrap(), Horaires::default());
+        assert!(horaires(&json!({"Type": "Permanent", "Scheduler": {"Schedules": {"1": e(1, 1, false), "2": e(4, 1, true)}}})).is_none());
+    }
+    #[test]
+    fn fibre_et_redemarrages() {
+        assert_eq!(fibre(&json!({"SignalRxPower": -21870, "Temperature": 48})), [("Signal fibre reçu".into(), "-21.9 dBm (bon)".into()), ("Température du module fibre".into(), "48 °C".into())]);
+        assert!(fibre(&Value::Null).is_empty());
+        let r = redemarrages(&json!({"1": {"BootDate": "2026-10-12T00:49:35Z", "BootReason": "Oops", "ShutdownReason": "TR069 reboot"}, "2": {"BootDate": "2026-12-23T02:41:48Z", "BootReason": "NMC"}, "3": {"BootDate": "0001-01-01T00:00:00Z"}}));
+        let d = |t: &str| date(&json!(t));
+        assert_eq!(r, [(d("2026-12-23T02:41:48Z"), "TR069 reboot".into()), (d("2026-10-12T00:49:35Z"), "Oops".to_string())]);
+        assert_eq!((d("2026-12-22T07:34:40"), d("0001-01-01T00:00:00Z"), d("")), ("22/12/2026 07:34".into(), String::new(), String::new()));
+    }
+    /// Fausse Livebox : ce qui part vraiment vers la box pour le Wi-Fi.
+    #[test]
+    fn reseau_wifi_ecrit() {
+        let vus = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let v2 = vus.clone();
+        let port = crate::modele::essais::serveur(move |_, _, corps| {
+            let c: Value = serde_json::from_str(corps).unwrap();
+            (200, match c["method"].as_str().unwrap() {
+                "createContext" => json!({"data": {"contextID": "x"}}),
+                "getMIBs" => json!({"status": {"wlanradio": {"r2": {"OperatingFrequencyBand": "2.4GHz"}, "r5": {"OperatingFrequencyBand": "5GHz"}}, "wlanvap": {"wl0": {"SSID": "a"}, "eth4": {"SSID": "a"}}}}),
+                "get" => json!({"error": 196618, "description": "Object or parameter not found", "info": "x"}),
+                _ => { v2.lock().unwrap().push(c); json!({"status": true}) }
+            }.to_string())
+        });
+        let mut l = Livebox::new("x");
+        l.url = format!("http://127.0.0.1:{port}/ws");
+        l.connecter("x").unwrap();
+        l.agir(&Action::Reseau(vec!["r2".into()], "b".into(), Some(Secret("12345678".into())))).unwrap();
+        l.agir(&Action::Radio("r5".into(), false)).unwrap();
+        assert!(l.agir(&Action::Radio("absente".into(), false)).is_err());
+        assert!(l.agir(&Action::Reseau(vec!["r2".into()], "b".into(), Some(Secret("court".into())))).is_err());
+        let v = vus.lock().unwrap();
+        assert_eq!(v.iter().map(|c| c["parameters"].clone()).collect::<Vec<_>>(), [json!({"ConfigurationMode": false}),
+            json!({"mibs": {"wlanvap": {"wl0": {"SSID": "b", "Security": {"KeyPassPhrase": "12345678"}}}}}), json!({"mibs": {"penable": {"eth4": {"Enable": false, "PersistentEnable": false, "Status": false}}}})]);
+        drop(v);
+        assert!(l.appel("LEDs", "get", json!({})).is_err());
     }
     #[test]
     fn telephones_ignores() {

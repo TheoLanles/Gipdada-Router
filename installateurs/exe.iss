@@ -13,11 +13,18 @@ DisableDirPage=auto
 ; Tout le PC par défaut ; la première question propose « pour moi uniquement ».
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
+#ifdef ExeArm
+; Un seul fichier pour x64 et ARM64 : les versions déjà installées prennent le premier .exe publié, il doit convenir à tous.
+ArchitecturesAllowed=x64compatible or arm64
+ArchitecturesInstallIn64BitMode=x64compatible or arm64
+OutputBaseFilename={#Nom}-{#Version}-setup
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename={#Nom}-{#Version}-x64-setup
+#endif
 MinVersion=10.0.17763
 OutputDir={#Sortie}
-OutputBaseFilename={#Nom}-{#Version}-x64-setup
 SetupIconFile=..\ressources\icone.ico
 UninstallDisplayIcon={app}\{#Nom}.exe
 WizardStyle=modern
@@ -34,7 +41,12 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "bureau"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
+#ifdef ExeArm
+Source: "{#ExeArm}"; DestDir: "{app}"; DestName: "{#Nom}.exe"; Flags: ignoreversion; Check: IsArm64
+Source: "{#Exe}"; DestDir: "{app}"; DestName: "{#Nom}.exe"; Flags: ignoreversion; Check: not IsArm64
+#else
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "{#Nom}.exe"; Flags: ignoreversion
+#endif
 
 [Icons]
 Name: "{autoprograms}\{#Nom}"; Filename: "{app}\{#Nom}.exe"

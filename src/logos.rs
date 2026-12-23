@@ -6,7 +6,7 @@ macro_rules! svg { ($n:literal) => { ImageSource::Bytes { uri: concat!("bytes://
 
 /// Marque d'après le pilote, sinon d'après un mot du nom.
 fn marque(genre: &str, nom: &str) -> Option<&'static str> {
-    match genre { "livebox" => return Some("orange"), "freebox" => return Some("free"), "openwrt" => return Some("openwrt"), "miwifi" => return Some("xiaomi"), "sfr" => return None, _ => {} }
+    match genre { "livebox" => return Some("orange"), "freebox" => return Some("free"), "openwrt" => return Some("openwrt"), "miwifi" => return Some("xiaomi"), "sfr" | "bbox" => return None, "asus" => return Some("asus"), "fritz" => return Some("fritzbox"), "mikrotik" => return Some("mikrotik"), "unifi" => return Some("unifi"), _ => {} }
     let n = nom.to_lowercase();
     [("livebox", "orange"), ("freebox", "free"), ("openwrt", "openwrt"), ("xiaomi", "xiaomi"), ("tp-link", "tp-link"), ("tplink", "tp-link"), ("archer", "tp-link"), ("asus", "asus"), ("netgear", "netgear"), ("d-link", "d-link"),
      ("linksys", "linksys"), ("zyxel", "zyxel"), ("ubiquiti", "unifi"), ("unifi", "unifi"), ("mikrotik", "mikrotik"), ("routeros", "mikrotik"), ("tenda", "tenda"), ("fritz!box", "fritzbox"), ("gl.inet", "glinet"), ("gl-", "glinet"), ("huawei", "huawei")]

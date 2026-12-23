@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.5
+
+- Animations : la barre de couleur glisse d'un onglet à l'autre, dans le menu de gauche et en haut d'un routeur, et les pages apparaissent en douceur.
+- Livebox, Wi-Fi : changer le nom et le mot de passe, cacher le nom, horaires de coupure, durée du Wi-Fi invité.
+- Livebox, nouvel onglet Système : sauvegarde des réglages chez Orange, DynDNS, derniers redémarrages avec leur raison. Aussi : plage d'adresses distribuées, signal de la fibre, oubli d'un appareil hors ligne.
+- Nouveaux routeurs : ASUS, Bbox, FRITZ!Box et MikroTik (essayés sur des routeurs simulés seulement).
+- Freebox et OpenWrt : nom et mot de passe du Wi-Fi, nom caché, plage d'adresses. Xiaomi : allumer ou éteindre une bande, canal, nom et mot de passe.
+- Windows ARM64 : version native, dans le même installateur .exe que la version x64.
+- Résumé d'un routeur : normes Wi-Fi acceptées (Wi-Fi 4 à 7), et ports Ethernet avec leur vitesse, leur débit max et ce qu'ils reçoivent et envoient en direct. Livebox : aussi les serveurs DNS, le préfixe IPv6 et l'état de la télévision.
+- Livebox et Freebox, nouvel onglet Téléphone : derniers appels (manqués, reçus, passés) avec les noms du carnet de la box, et état de la ligne sur Livebox. Lecture seule, rien n'est enregistré sur le PC.
+- Ubiquiti UniFi : appareils, réseaux Wi-Fi, ports, adresses réservées, blocage (essayé sur une console simulée seulement).
+- OpenWrt : horaires du Wi-Fi, puissance et largeur, réseaux voisins, éjecter ou refuser un appareil, services, journal, nom, fuseau horaire, relance de la connexion Internet.
+- Xiaomi : nom caché, puissance, largeur, voyants, nom du routeur, mise à jour disponible. En routeur principal : ports, DMZ, UPnP, adresses réservées, réveil à distance.
+- Listes des appareils, des ports et des adresses réservées : elles prennent toute la largeur de la fenêtre.
+- Corrigé : la barre de couleur du menu ne glissait pas quand on remontait vers le haut.
+
 ## 0.6.0
 
 - Application en français ou en anglais : selon la langue de Windows, ou au choix dans Paramètres. L'installateur .exe aussi.

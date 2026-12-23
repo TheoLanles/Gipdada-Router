@@ -31,20 +31,62 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Version ARM64
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --release --locked --target aarch64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item target/aarch64-pc-windows-msvc/debug/deps/gipdada_router-*.exe -ErrorAction SilentlyContinue
+          cargo test --no-run --locked --target aarch64-pc-windows-msvc
+        shell: pwsh
       - name: Installateurs
         shell: pwsh
         run: |
           Remove-Item target/installateurs -Recurse -Force -ErrorAction SilentlyContinue
-          ./installateurs/construire.ps1
+          ./installateurs/construire.ps1 -ExeArm target/aarch64-pc-windows-msvc/release/gipdada-router.exe
       - uses: actions/upload-artifact@v4
         with:
           name: installateurs
           path: target/installateurs/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essais-arm
+          path: target/aarch64-pc-windows-msvc/debug/deps/gipdada_router-*.exe
+          if-no-files-found: error
+
+  # Sur un vrai Windows ARM : les essais, puis l'installateur doit poser la version ARM64.
+  essayer-arm:
+    needs: compiler
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: essais-arm
+          path: essais
+      - uses: actions/download-artifact@v4
+        with:
+          name: installateurs
+          path: installateurs-prets
+      - name: Essais
+        shell: pwsh
+        run: |
+          & (Get-ChildItem essais/*.exe)[0].FullName
+          if ($LASTEXITCODE) { throw 'Essais ratés sur ARM' }
+      - name: Installation
+        shell: pwsh
+        run: |
+          $p = Start-Process (Get-ChildItem installateurs-prets/*-setup.exe)[0].FullName '/VERYSILENT /SUPPRESSMSGBOXES /ALLUSERS' -Wait -PassThru
+          if ($p.ExitCode) { throw "Installateur : code $($p.ExitCode)" }
+          $o = [IO.File]::ReadAllBytes("$env:ProgramFiles\Gipdada-Router\Gipdada-Router.exe")
+          $m = [BitConverter]::ToUInt16($o, [BitConverter]::ToInt32($o, 0x3C) + 4)
+          if ($m -ne 0xAA64) { throw ("Mauvaise version installée : {0:X}" -f $m) }
 
   publier:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: compiler
+    needs: [compiler, essayer-arm]
     runs-on: windows-latest
     permissions:
       contents: write

@@ -116,7 +116,12 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
         let _ = r.into_reader().take(60_000).read_to_end(&mut b);
         Some((entetes, String::from_utf8_lossy(&b).into_owned()))
     };
-    let (entetes, corps) = page("/")?;
+    // Une console UniFi ne parle qu'en HTTPS ; un contrôleur UniFi seul n'a rien sur le port 80.
+    let accueil = page("/");
+    if accueil.as_ref().is_none_or(|p| p.0.contains("location: https://")) {
+        if let Some(n) = crate::unifi::identite(ip) { return Some(Trouve { ip: ip.into(), genre: Some("unifi"), nom: "Ubiquiti UniFi".into(), detail: format!("{n}, {}", neuf()) }); }
+    }
+    let (entetes, corps) = accueil?;
     let tout = format!("{entetes}{corps}").to_lowercase();
     let trouve = |genre, nom: String, detail: String| Some(Trouve { ip: ip.into(), genre, nom, detail });
 
@@ -153,7 +158,31 @@ fn reconnaitre(ip: &str) -> Option<Trouve> {
             if let Some(m) = roxmltree::Document::parse(&x).ok().and_then(|d| d.descendants().find_map(|n| n.attribute("product_id").map(String::from))) { return trouve(Some("sfr"), "Box SFR".into(), format!("{m}, {}", neuf())); }
         }
     }
-    let marque = marque(&format!("{entetes}{}", balise_titre(&corps).unwrap_or_default()))?;
+    let marque = marque(&format!("{entetes}{}", balise_titre(&corps).unwrap_or_default()));
+    let essai = |url: String| match http.get(&url).call() { Ok(r) | Err(ureq::Error::Status(_, r)) => Some((r.status(), r.into_string().unwrap_or_default())), Err(_) => None };
+    if marque == Some("Bbox") || tout.contains("mabbox.bytel.fr") { return trouve(Some("bbox"), "Bbox".into(), neuf().into()); }
+    if marque == Some("FRITZ!Box") {
+        // Le port des applications ; les essais donnent déjà un port.
+        let port = if ip.contains(':') { "" } else { ":49000" };
+        if let Some((200, x)) = essai(format!("{base}{port}/tr64desc.xml")) {
+            let modele = roxmltree::Document::parse(&x).ok().and_then(|d| d.descendants().find(|n| n.tag_name().name() == "modelName").and_then(|n| n.text()).map(String::from));
+            return trouve(Some("fritz"), "FRITZ!Box".into(), format!("{}, {}", modele.unwrap_or("FRITZ!Box".into()), neuf()));
+        }
+        return trouve(None, "FRITZ!Box".into(), tr("Accès fermé aux applications : autorise-le sur fritz.box, Réseau local, Paramètres réseau", "Closed to applications: allow it on fritz.box, Home Network, Network Settings").into());
+    }
+    if marque == Some("MikroTik") || tout.contains("mikrotik") {
+        // Sans mot de passe, l'API REST répond 401 ; avant RouterOS 7 elle n'existe pas.
+        if essai(format!("{base}/rest/system/resource")).is_some_and(|r| r.0 == 401) { return trouve(Some("mikrotik"), "MikroTik".into(), neuf().into()); }
+        return trouve(None, "MikroTik".into(), tr("RouterOS 7 est nécessaire pour le régler depuis l'app", "RouterOS 7 is needed to manage it from the app").into());
+    }
+    // La page d'un ASUS renvoie vers sa connexion, dont le nom de fichier et le titre sont propres à la marque.
+    if marque == Some("ASUS") || tout.contains("main_login.asp") {
+        if let Some((_, p)) = page("/Main_Login.asp").filter(|p| p.1.to_lowercase().contains("asus")) {
+            let modele = balise_titre(&p).unwrap_or_default().replace("ASUS Login", "").replace("ASUS Wireless Router", "").trim().to_string();
+            return trouve(Some("asus"), if modele.is_empty() { "ASUS".into() } else { format!("ASUS {modele}") }, neuf().into());
+        }
+    }
+    let marque = marque?;
     trouve(None, marque.into(), tr("Reconnu, mais pas encore réglable depuis l'app", "Recognised, but not manageable from the app yet").into())
 }
 
@@ -196,6 +225,11 @@ mod tests {
         assert_eq!(vu(|v, c| match (v, c) { ("GET", "/") => Some("<title>Livebox</title>".into()), ("POST", "/ws") => Some(r#"{"status":{"ProductClass":"Livebox 6"}}"#.into()), _ => None }), Some("livebox"));
         assert_eq!(vu(|_, c| match c { "/" => Some("miwifi".into()), "/cgi-bin/luci/api/xqsystem/init_info" => Some(r#"{"hardware":"R4A"}"#.into()), _ => None }), Some("miwifi"));
         assert_eq!(vu(|_, c| match c { "/" => Some("<title>SFR Box</title>".into()), x if x.starts_with("/api/1.0/") => Some(r#"<rsp stat="ok"><system product_id="NB6VAC"/></rsp>"#.into()), _ => None }), Some("sfr"));
+        assert_eq!(vu(|_, c| (c == "/").then(|| "<title>Bbox</title>".into())), Some("bbox"));
+        assert_eq!(vu(|_, c| match c { "/" => Some("<title>FRITZ!Box</title>".into()), "/tr64desc.xml" => Some("<root><modelName>FRITZ!Box 7590</modelName></root>".into()), _ => None }), Some("fritz"));
+        assert_eq!(vu(|_, c| match c { "/" => Some("<script>top.location.href='/Main_Login.asp'</script>".into()), "/Main_Login.asp" => Some("<title>ASUS Login</title>".into()), _ => None }), Some("asus"));
+        let m = serveur(|_, c, _| if c == "/" { (200, "<title>RouterOS</title>".into()) } else { (401, "{}".into()) });
+        assert_eq!(reconnaitre(&format!("127.0.0.1:{m}")).and_then(|t| t.genre), Some("mikrotik"));
         assert_eq!(vu(|_, _| Some("bonjour".into())), None);
     }
     #[test]

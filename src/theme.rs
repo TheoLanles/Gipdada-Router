@@ -76,7 +76,7 @@ extern "system" {
     fn DwmSetWindowAttribute(h: isize, attribut: u32, valeur: *const u32, taille: u32) -> i32;
 }
 #[link(name = "user32")]
-extern "system" { fn MessageBoxW(h: isize, texte: *const u16, titre: *const u16, genre: u32) -> i32; }
+extern "system" { fn SystemParametersInfoW(action: u32, n: u32, valeur: *mut i32, drapeaux: u32) -> i32; fn MessageBoxW(h: isize, texte: *const u16, titre: *const u16, genre: u32) -> i32; }
 
 /// Boîte d'erreur de Windows, pour quand la fenêtre de l'app n'existe pas.
 pub fn message(t: &str) {
@@ -295,15 +295,77 @@ pub fn bascule(ui: &mut Ui, on: bool, libre: bool) -> bool {
     rep.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
-/// Onglet souligné, à la manière des applis Windows 11.
-pub fn onglet(ui: &mut Ui, actif: bool, t: impl Into<String>) -> bool {
-    let texte = RichText::new(t).color(if actif { encre(255) } else { encre(190) });
-    let r = ui.add(Button::new(texte).frame(false).min_size(vec2(0.0, 34.0)));
-    if actif || r.hovered() {
-        let c = r.rect.center_bottom() - vec2(0.0, 2.0);
-        ui.painter().rect_filled(Rect::from_center_size(c, vec2(if actif { 18.0 } else { 8.0 }, 3.0)), 2, if actif { accent() } else { voile(60) });
-    }
-    r.clicked()
+/// Windows, Accessibilité, Effets visuels : « Effets d'animation ».
+fn animations() -> bool {
+    let mut oui = 1i32;
+    unsafe { SystemParametersInfoW(0x1042, 0, &mut oui, 0) == 0 || oui != 0 }
+}
+
+/// Dernière place affichée d'une barre d'accent, et départ de son trajet.
+#[derive(Clone, Copy)]
+struct Trajet { cle: Id, de: Rect, vu: Rect, debut: f64, image: u64 }
+
+const GLISSE: f64 = 0.24;
+
+/// Place de la barre à l'instant t (0 à 1) : le bord de devant part vite, celui de derrière le rattrape, la barre s'étire entre les deux.
+fn glisser(de: Rect, vers: Rect, t: f32) -> Rect {
+    let (vite, lent) = (1.0 - (1.0 - t).powi(4), t * t * (3.0 - 2.0 * t));
+    let bords = |a: (f32, f32), b: (f32, f32)| { let (m, n) = if b.0 >= a.0 { (lent, vite) } else { (vite, lent) }; (lerp(a.0..=b.0, m), lerp(a.1..=b.1, n)) };
+    let (x, y) = (bords((de.left(), de.right()), (vers.left(), vers.right())), bords((de.top(), de.bottom()), (vers.top(), vers.bottom())));
+    Rect::from_min_max(pos2(x.0, y.0), pos2(x.1, y.1))
+}
+
+/// Barre d'accent du choix actif. Quand `cle` change, elle glisse de l'ancienne place à la nouvelle ; le reste du temps elle suit `cible` sans délai (défilement, fenêtre agrandie).
+fn barre_active(ui: &Ui, id: Id, cle: Id, cible: Rect, cadre: Rect) {
+    let ctx = ui.ctx();
+    let (image, temps) = (ctx.cumulative_frame_nr(), ctx.input(|i| i.time));
+    let fixe = Trajet { cle, de: cible, vu: cible, debut: f64::NEG_INFINITY, image };
+    let mut t = match ctx.data(|d| d.get_temp::<Trajet>(id)) {
+        // Pas affichée juste avant : elle apparaît directement à sa place.
+        Some(t) if t.image + 1 >= image => if t.cle == cle { t } else if animations() { Trajet { cle, de: t.vu, debut: temps, ..t } } else { fixe },
+        _ => fixe,
+    };
+    let avance = ((temps - t.debut) / GLISSE).clamp(0.0, 1.0) as f32;
+    (t.vu, t.image) = (glisser(t.de, cible, avance), image);
+    ctx.data_mut(|d| d.insert_temp(id, t));
+    if avance < 1.0 { ctx.request_repaint(); }
+    // En route, elle a le droit de sortir de la liste qui défile.
+    let p = if avance < 1.0 { ui.painter().clone() } else { ui.painter().with_clip_rect(cadre.intersect(ui.clip_rect())) };
+    p.rect_filled(t.vu, 2, accent());
+}
+
+/// Contenu qui apparaît en fondu et monte un peu quand `cle` change, comme les pages des applis Windows 11.
+pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: impl std::hash::Hash + std::fmt::Debug, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let (id, cle) = (Id::unique(("entree", id)), Id::unique(cle));
+    let (image, temps) = (ui.ctx().cumulative_frame_nr(), ui.input(|i| i.time));
+    let debut = match ui.ctx().data(|d| d.get_temp::<(Id, f64, u64)>(id)) {
+        Some((c, d, i)) if i + 1 >= image => if c == cle { d } else if animations() { temps } else { f64::NEG_INFINITY },
+        _ => f64::NEG_INFINITY,
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(id, (cle, debut, image)));
+    let t = ((temps - debut) / 0.2).clamp(0.0, 1.0) as f32;
+    if t < 1.0 { ui.ctx().request_repaint(); }
+    let reste = (1.0 - t).powi(3);
+    let zone = ui.available_rect_before_wrap().translate(vec2(0.0, (reste * 14.0).round()));
+    ui.scope_builder(UiBuilder::new().max_rect(zone), |ui| { ui.multiply_opacity(1.0 - reste); f(ui) }).inner
+}
+
+/// Onglets soulignés, à la manière des applis Windows 11. Renvoie celui sur lequel on vient de cliquer.
+pub fn onglets(ui: &mut Ui, id: &str, noms: &[String], actif: usize) -> Option<usize> {
+    let mut choisi = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 20.0;
+        let mut place = None;
+        for (i, t) in noms.iter().enumerate() {
+            let texte = RichText::new(t).color(if i == actif { encre(255) } else { encre(190) });
+            let r = ui.add(Button::new(texte).frame(false).min_size(vec2(0.0, 34.0)));
+            let barre = |l: f32| Rect::from_center_size(r.rect.center_bottom() - vec2(0.0, 2.0), vec2(l, 3.0));
+            if i == actif { place = Some(barre(18.0)); } else if r.hovered() { ui.painter().rect_filled(barre(8.0), 2, voile(60)); }
+            if r.clicked() { choisi = Some(i); }
+        }
+        if let Some(p) = place { barre_active(ui, Id::unique(("onglets", id)), Id::unique(actif), p, ui.clip_rect()); }
+    });
+    choisi
 }
 
 /// Choix parmi quelques valeurs : la valeur active est à la couleur d'accent.
@@ -322,10 +384,12 @@ pub fn choix_icone(ui: &mut Ui, actif: bool, ic: &str, t: &str) -> Response {
 /// Entrée de la barre de gauche.
 pub fn navigation(ui: &mut Ui, actif: bool, ic: &str, t: &str, etat: Option<Color32>) -> Response {
     let (r, rep) = ui.allocate_exact_size(vec2(ui.available_width(), LIGNE), Sense::click());
+    let fond = match (actif, rep.hovered()) { (true, true) => 22.0, (true, false) => 16.0, (false, true) => 12.0, _ => 0.0 };
+    let fond = ui.ctx().animate_value_with_time(rep.id.with("fond"), fond, 0.09);
     let p = ui.painter();
-    let fond = match (actif, rep.hovered()) { (true, true) => 22, (true, false) => 16, (false, true) => 12, _ => 0 };
-    p.rect_filled(r, 5, voile(fond));
-    if actif { p.rect_filled(Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 16.0)), 2, accent()); }
+    p.rect_filled(r, 5, voile(fond.round() as u8));
+    // Dessinée par `barre_navigation`, une fois toute la barre de gauche posée.
+    if actif { ui.ctx().data_mut(|d| d.insert_temp(Id::unique("navigation active"), Some((rep.id, Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3.0, 16.0)), ui.clip_rect())))); }
     p.text(pos2(r.left() + 22.0, r.center().y), Align2::CENTER_CENTER, ic, FontId::new(16.0, icones()), encre(235));
     let place = r.width() - 42.0 - if etat.is_some() { 24.0 } else { 6.0 };
     let mut mise = text::LayoutJob::simple_singleline(t.into(), FontId::proportional(14.0), encre(245));
@@ -336,9 +400,53 @@ pub fn navigation(ui: &mut Ui, actif: bool, ic: &str, t: &str, etat: Option<Colo
     rep
 }
 
+/// Barre d'accent de l'entrée active : à appeler après toutes les entrées.
+pub fn barre_navigation(ui: &Ui) {
+    let Some((cle, place, cadre)) = ui.ctx().data_mut(|d| d.remove_temp::<Option<(Id, Rect, Rect)>>(Id::unique("navigation active")).flatten()) else {
+        // Clic sur une entrée posée avant l'active : pendant une image, aucune ne l'est. La barre attend sur place pour partir de là.
+        let id = Id::unique("navigation");
+        if let Some(mut t) = ui.ctx().data(|d| d.get_temp::<Trajet>(id)) {
+            t.image = ui.ctx().cumulative_frame_nr();
+            ui.ctx().data_mut(|d| d.insert_temp(id, t));
+            ui.painter().rect_filled(t.vu, 2, accent());
+        }
+        return;
+    };
+    barre_active(ui, Id::unique("navigation"), cle, place, cadre);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_barre_glisse() {
+        let r = |y: f32| Rect::from_min_size(pos2(0.0, y), vec2(3.0, 16.0));
+        assert_eq!((glisser(r(0.0), r(100.0), 0.0), glisser(r(0.0), r(100.0), 1.0)), (r(0.0), r(100.0)));
+        for (de, vers) in [(0.0, 100.0), (100.0, 0.0)] {
+            let m = glisser(r(de), r(vers), 0.4);
+            assert!(m.height() > 30.0 && m.top() >= 0.0 && m.bottom() <= 116.0 && m.width() == 3.0, "{m:?}");
+        }
+    }
+
+    /// Vers le haut comme vers le bas : l'image du clic, seules les entrées posées après lui voient la nouvelle page.
+    #[test]
+    fn la_barre_part_de_l_ancienne_place() {
+        for (de, vers) in [(0usize, 3usize), (3, 0)] {
+            let ctx = Context::default();
+            let mut page = de;
+            let mut image = |clic: Option<usize>| { ctx.run_ui(RawInput::default(), |ui| {
+                for i in 0..4 { navigation(ui, page == i, "", "x", None); if clic == Some(i) { page = i; } }
+                barre_navigation(ui);
+            }).textures_delta.clear(); ctx.data(|d| d.get_temp::<Trajet>(Id::unique("navigation"))).unwrap() };
+            image(None);
+            let depart = image(None).vu;
+            image(Some(vers));
+            let t = image(None);
+            assert_eq!(t.de, depart, "de {de} vers {vers}");
+            assert!(!animations() || t.debut.is_finite());
+        }
+    }
 
     /// Milieu visible des lettres par rapport au milieu de leur ligne, en pixels.
     fn ecart(ctx: &Context, t: &str, f: FontId) -> f32 {
