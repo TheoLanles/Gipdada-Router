@@ -105,5 +105,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ./.github/notes.ps1 $env:GITHUB_REF_NAME.TrimStart('v') | Set-Content notes.md -Encoding utf8
+          # Empreintes au format de sha256sum. L'app prend le premier .exe ou .msi publié : ce fichier ne doit pas finir ainsi.
+          $l = Get-ChildItem installateurs-prets -File | Sort-Object Name | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          [IO.File]::WriteAllText("$PWD/installateurs-prets/SHA256SUMS.txt", ($l -join "`n") + "`n")
           gh release create $env:GITHUB_REF_NAME (Get-ChildItem installateurs-prets).FullName --title "Gipdada-Router $env:GITHUB_REF_NAME" --notes-file notes.md --verify-tag
           if ($LASTEXITCODE) { throw 'Publication ratée' }

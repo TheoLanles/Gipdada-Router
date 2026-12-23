@@ -625,7 +625,6 @@ impl App {
             regle: NouvelleRegle { proto: "TCP".into(), ..Default::default() },
             analyses, nmap: nmap::trouver().is_some(), cible: String::new(), complet: false, vue: String::new() };
         maj::ranger();
-        if a.reglages.maj { let c = ctx.clone(); a.maj.chercher(move || c.request_repaint()); }
         // Version de test : ouvre la page Analyse et lance une analyse.
         #[cfg(debug_assertions)]
         if let Ok(ip) = std::env::var("RESEAU_ANALYSE") { a.analyser_ip(&ip, false); }
@@ -1008,7 +1007,7 @@ impl App {
             maj::Suivi::Cherche => tr("Recherche d'une mise à jour…", "Checking for updates…").into(),
             maj::Suivi::AJour => f!("À jour, {}." => "Up to date, {}.", self.maj.pose.nom()),
             maj::Suivi::Telecharge(v, p) => f!("Téléchargement de la version {v} : {:.0} %" => "Downloading version {v}: {:.0}%", p * 100.0),
-            maj::Suivi::Prete(p) => f!("Version {} prête : le bouton est à gauche, au-dessus de Journal." => "Version {} ready: the button is on the left, above Log.", p.version),
+            maj::Suivi::Prete(p) => if self.maj.pose.sans_accord() && self.reglages.maj { f!("Version {} prête : elle s'installera à la fermeture de l'app, ou tout de suite avec le bouton à gauche." => "Version {} ready: it will install when the app closes, or right now with the button on the left.", p.version) } else { f!("Version {} prête : le bouton est à gauche, au-dessus de Journal." => "Version {} ready: the button is on the left, above Log.", p.version) },
             maj::Suivi::Echec(x) => f!("Mise à jour impossible : {x}." => "Update failed: {x}."),
         };
         let (encours, prete, mut chercher) = (self.maj.encours(), matches!(self.maj.etat, maj::Suivi::Prete(_)), false);
@@ -1050,7 +1049,7 @@ impl App {
             reglage(ui, &format!("{NOM} {}", env!("CARGO_PKG_VERSION")), &etat_maj, |ui| {
                 if ui.add_enabled(maj::possible() && !encours && !prete, egui::Button::new(tr("Chercher une mise à jour", "Check for updates"))).clicked() { chercher = true; }
             });
-            if maj::possible() { reglage(ui, tr("Mises à jour automatiques", "Automatic updates"), tr("Au lancement, l'app regarde sur GitHub et prépare la nouvelle version. Rien ne s'installe sans ton clic.", "At startup, the app checks GitHub and prepares the new version. Nothing installs without your click."), |ui| if bascule(ui, r.maj, true) { r.maj = !r.maj; }); }
+            if maj::possible() { reglage(ui, tr("Mises à jour automatiques", "Automatic updates"), if self.maj.pose.sans_accord() { tr("L'app télécharge la nouvelle version en arrière-plan, puis l'installe à sa fermeture.", "The app downloads the new version in the background, then installs it when it closes.") } else { tr("L'app télécharge la nouvelle version en arrière-plan. Un bouton l'installe : Windows demande ton accord.", "The app downloads the new version in the background. A button installs it: Windows asks for your approval.") }, |ui| if bascule(ui, r.maj, true) { r.maj = !r.maj; }); }
             reglage(ui, "nmap", tr("Nécessaire seulement pour la page Analyser. Il n'est pas fourni avec l'app et n'a pas de lien avec elle : Nmap est une marque de Nmap Software LLC.", "Only needed for the Scan page. It is not shipped with the app nor affiliated with it: Nmap is a trademark of Nmap Software LLC."), |ui| {
                 ui.hyperlink_to("nmap.org", "https://nmap.org");
                 ui.label(RichText::new(if self.nmap { tr("installé", "installed") } else { tr("absent", "not found") }).weak());
@@ -1944,6 +1943,8 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { if self.reglages.maj { self.maj.installer_en_partant(); } }
+
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         if self.mica { [0.0; 4] } else if clair() { [0.953, 0.953, 0.953, 1.0] } else { [0.125, 0.125, 0.125, 1.0] }
     }
@@ -1978,6 +1979,7 @@ impl eframe::App for App {
         let c = ctx.clone();
         self.analyses.suivre(move || c.request_repaint());
         self.maj.suivre();
+        if self.reglages.maj && self.maj.a_chercher() { let c = ctx.clone(); self.maj.chercher(move || c.request_repaint()); }
         self.recherche.suivre();
         if let Some((ip, r)) = self.page_rx.as_ref().and_then(|(ip, rx)| rx.try_recv().ok().map(|r| (ip.clone(), r))) {
             self.page_rx = None;
@@ -2009,7 +2011,7 @@ impl eframe::App for App {
                     let libre = self.fiches.iter().all(|f| f.attente.is_empty());
                     let t = if self.maj.pose == maj::Pose::Portable { tr("Lancer l'installation", "Start the installation") } else { tr("Redémarrer l'application", "Restart the application") };
                     if bouton_maj(ui, &f!("Mise à jour {v}" => "Update {v}"), t, maj::grosse(v), libre).on_hover_text(f!("Mise à jour {v} prête : l'application se ferme, l'installe et se rouvre. Tes routeurs, réglages et mots de passe sont gardés." => "Update {v} ready: the application closes, installs it and reopens. Your routers, settings and passwords are kept.")).on_disabled_hover_text(tr("Une modification est en cours d'envoi", "A change is being sent")).clicked() {
-                        match self.maj.installer() {
+                        match self.maj.installer(false) {
                             Ok(()) => { noter(Niveau::Info, "App", f!("Installation de la version {v}" => "Installing version {v}")); ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close); }
                             Err(x) => { noter(Niveau::Erreur, "App", f!("Mise à jour : {x}" => "Update: {x}")); self.aller(Page::Journal); }
                         }

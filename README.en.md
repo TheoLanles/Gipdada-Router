@@ -118,7 +118,14 @@ Installation can cover the whole PC (default, requires an administrator account)
 
 On first launch, the **Find my routers** button detects the devices on the network. The desired routers can then be added and their credentials entered. The language follows Windows and can be changed in the settings.
 
-At each startup, the application checks for a new version, downloads it and verifies its checksum. Nothing is installed without approval, and data is preserved.
+The application checks for a new version at startup and then every 6 hours, downloads it in the background and verifies its checksum. Data is always preserved. Installation depends on the initial choice:
+
+- **for the current user**: the update installs by itself when the application closes, or immediately with the button shown on the left;
+- **for the whole PC**: the button starts the installation, because Windows asks for an administrator's approval.
+
+Automatic updates can be turned off in the settings.
+
+Each release contains a `SHA256SUMS.txt` file. To check a downloaded installer: run `Get-FileHash file.exe` in PowerShell and compare the result.
 
 ## Data and privacy
 
@@ -141,7 +148,7 @@ cargo build --release
 ./installateurs/construire.ps1
 ```
 
-`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. To add the ARM64 version: `cargo build --release --target aarch64-pc-windows-msvc`, then `construire.ps1 -ExeArm` followed by the path of the resulting executable. A build made by hand does not look for updates; setting `GITHUB_REPOSITORY=owner/project` when compiling turns this on. The code and its comments are in French.
+`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. To add the ARM64 version: `cargo build --release --target aarch64-pc-windows-msvc`, then `construire.ps1 -ExeArm` followed by the path of the resulting executable. Updates come from this repository; setting `GITHUB_REPOSITORY=owner/project` when compiling chooses another one, and an empty value turns them off. The code and its comments are in French.
 
 Testing without touching the real data: variables `RESEAU_DOSSIER` (another folder) and `RESEAU_COFFRE` (another password vault).
 

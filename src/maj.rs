@@ -1,16 +1,19 @@
-//! Mise à jour depuis GitHub : téléchargée et vérifiée en arrière-plan, installée quand l'utilisateur redémarre l'app.
+//! Mise à jour depuis GitHub : téléchargée et vérifiée en arrière-plan, installée par le bouton, ou seule à la fermeture de l'app quand Windows ne demande pas d'accord.
 use crate::langue::{f, tr};
 use crate::{journal::{noter, Niveau}, modele::*, theme::registre};
 use semver::Version;
 use serde_json::Value;
-use std::{io::{Read, Write}, path::{Path, PathBuf}, process::Command, sync::mpsc::{channel, Receiver, Sender}, thread, time::Duration};
+use std::{io::{Read, Write}, path::{Path, PathBuf}, process::Command, sync::mpsc::{channel, Receiver, Sender}, thread, time::{Duration, Instant}};
 
-/// « propriétaire/projet », donné par GitHub pendant la compilation. Vide dans une version compilée à la main.
+/// « propriétaire/projet », choisi à la compilation. Vide : pas de mise à jour.
 const DEPOT: &str = env!("DEPOT_GITHUB");
 /// Faux serveur, seulement dans un exe compilé exprès pour un essai.
 const ESSAI: Option<&str> = option_env!("RESEAU_MAJ_ESSAI");
 const CLE: &str = r"Software\Gipdada\Router";
 const RELANCE: &str = "relance.exe";
+/// L'app reste souvent ouverte des jours : elle cherche de nouveau, plus tôt après un échec.
+const ENCORE: Duration = Duration::from_secs(6 * 3600);
+const APRES_ECHEC: Duration = Duration::from_secs(20 * 60);
 
 /// Comment l'app est arrivée sur ce PC : la mise à jour prend le même chemin.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -28,6 +31,8 @@ impl Pose {
     pub fn nom(self) -> &'static str {
         match self { Pose::Portable => tr("sans installation", "portable"), Pose::Exe { pc: true } | Pose::Msi { pc: true } => tr("installée pour tout le PC", "installed for the whole PC"), _ => tr("installée pour cet utilisateur", "installed for this user") }
     }
+    /// Pour tout le PC, Windows demande l'accord d'un administrateur à chaque installation : seul le bouton la lance.
+    pub fn sans_accord(self) -> bool { matches!(self, Pose::Exe { pc: false } | Pose::Msi { pc: false }) }
     fn suffixe(self) -> &'static str { if matches!(self, Pose::Msi { .. }) { ".msi" } else { ".exe" } }
 }
 
@@ -37,7 +42,7 @@ pub enum Suivi { Coupe, Rien, Cherche, AJour, Telecharge(String, f32), Prete(Pre
 #[derive(Clone, PartialEq, Debug)]
 pub struct Prete { pub version: String, fichier: PathBuf, empreinte: String }
 
-pub struct Maj { pub etat: Suivi, pub pose: Pose, rx: Option<Receiver<Suivi>> }
+pub struct Maj { pub etat: Suivi, pub pose: Pose, rx: Option<Receiver<Suivi>>, cherche: Option<Instant>, lancee: bool }
 
 fn dossier() -> Option<PathBuf> { Some(crate::dossier()?.join("mises-a-jour")) }
 
@@ -49,15 +54,21 @@ pub fn grosse(v: &str) -> bool { saute(env!("CARGO_PKG_VERSION"), v) }
 fn saute(de: &str, a: &str) -> bool { matches!((Version::parse(de), Version::parse(a)), (Ok(d), Ok(a)) if (d.major, d.minor) != (a.major, a.minor)) }
 
 impl Maj {
-    pub fn new() -> Self { Self { etat: Suivi::Rien, pose: Pose::lire(), rx: None } }
+    pub fn new() -> Self { Self { etat: Suivi::Rien, pose: Pose::lire(), rx: None, cherche: None, lancee: false } }
 
     pub fn encours(&self) -> bool { self.rx.is_some() }
+
+    /// Recherche automatique : au lancement, puis de temps en temps.
+    pub fn a_chercher(&self) -> bool {
+        let delai = if matches!(self.etat, Suivi::Echec(_)) { APRES_ECHEC } else { ENCORE };
+        possible() && !self.encours() && !matches!(self.etat, Suivi::Prete(_)) && self.cherche.is_none_or(|t| t.elapsed() >= delai)
+    }
 
     pub fn chercher(&mut self, reveiller: impl Fn() + Send + 'static) {
         if self.encours() || matches!(self.etat, Suivi::Prete(_)) { return; }
         if !possible() { self.etat = Suivi::Coupe; return; }
         let ((tx, rx), pose) = (channel(), self.pose);
-        (self.rx, self.etat) = (Some(rx), Suivi::Cherche);
+        (self.rx, self.etat, self.cherche) = (Some(rx), Suivi::Cherche, Some(Instant::now()));
         thread::spawn(move || {
             let (api, page) = match ESSAI {
                 Some(b) => (b.to_string(), b.to_string()),
@@ -84,8 +95,17 @@ impl Maj {
         if fini { self.rx = None; }
     }
 
-    /// Lance l'installation dans un autre programme. L'app doit se fermer juste après.
-    pub fn installer(&mut self) -> Res<()> {
+    /// À la fermeture de l'app : installe sans rien afficher et sans la rouvrir, si Windows le permet.
+    pub fn installer_en_partant(&mut self) {
+        if self.lancee || !self.pose.sans_accord() || !matches!(self.etat, Suivi::Prete(_)) { return; }
+        match self.installer(true) {
+            Ok(()) => noter(Niveau::Info, "App", tr("Mise à jour installée en arrière-plan, après la fermeture", "Update being installed in the background, after closing")),
+            Err(x) => noter(Niveau::Attention, "App", f!("Mise à jour : {x}" => "Update: {x}")),
+        }
+    }
+
+    /// Lance l'installation dans un autre programme. L'app doit se fermer juste après. `fond` : rien à l'écran, et l'app reste fermée.
+    pub fn installer(&mut self, fond: bool) -> Res<()> {
         let Suivi::Prete(p) = &self.etat else { return Err(tr("aucune mise à jour prête", "no update ready").into()) };
         // Vérifié encore : le fichier a pu changer depuis son téléchargement.
         if empreinte(&p.fichier)? != p.empreinte {
@@ -94,15 +114,19 @@ impl Maj {
             return Err(tr("le fichier de mise à jour a changé, il est effacé. Relance la recherche", "the update file has changed, it was erased. Check again").into());
         }
         if self.pose == Pose::Portable {
-            return Command::new(&p.fichier).spawn().map(|_| ()).map_err(|e| e.to_string());
+            Command::new(&p.fichier).spawn().map_err(|e| e.to_string())?;
+            self.lancee = true;
+            return Ok(());
         }
         // Une copie de l'app attend sa fermeture, installe, puis la rouvre : l'exe d'origine est libre d'être remplacé.
         let (moi, d) = (std::env::current_exe().map_err(|e| e.to_string())?, dossier().ok_or(tr("dossier de l'app introuvable", "app folder not found"))?);
         let relance = d.join(RELANCE);
         std::fs::copy(&moi, &relance).map_err(|e| e.to_string())?;
         let (genre, pc) = match self.pose { Pose::Msi { pc } => ("msi", pc), Pose::Exe { pc } => ("exe", pc), Pose::Portable => unreachable!() };
-        Command::new(relance).arg("--installer").arg(std::process::id().to_string()).args([genre, if pc { "pc" } else { "moi" }]).arg(&p.fichier).arg(moi)
-            .spawn().map(|_| ()).map_err(|e| e.to_string())
+        Command::new(relance).arg("--installer").arg(std::process::id().to_string()).args([genre, if pc { "pc" } else { "moi" }]).arg(&p.fichier).arg(moi).args(fond.then_some("fond"))
+            .spawn().map_err(|e| e.to_string())?;
+        self.lancee = true;
+        Ok(())
     }
 }
 
@@ -172,14 +196,16 @@ fn preparer(api: &str, page: &str, d: &Path, pose: Pose, actuelle: &str, tx: &Se
 }
 
 /// Commande qui installe sans poser de question. Pour tout le PC, Windows demande quand même son accord.
-fn commande(genre: &str, pc: bool, fichier: &str) -> (String, Vec<String>) {
+fn commande(genre: &str, pc: bool, fichier: &str, fond: bool) -> (String, Vec<String>) {
     let l = |x: &[&str]| x.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     if genre == "msi" {
         let msiexec = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join("msiexec.exe").display().to_string();
         let portee: &[&str] = if pc { &["ALLUSERS=1"] } else { &["ALLUSERS=2", "MSIINSTALLPERUSER=1"] };
-        (msiexec, [l(&["/i", fichier, "/passive", "/norestart"]), l(portee)].concat())
+        (msiexec, [l(&["/i", fichier, if fond { "/quiet" } else { "/passive" }, "/norestart"]), l(portee)].concat())
     } else {
-        (fichier.into(), l(&["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", if pc { "/ALLUSERS" } else { "/CURRENTUSER" }]))
+        // En arrière-plan, ne ferme pas une app que l'utilisateur vient de rouvrir.
+        let discret: &[&str] = if fond { &["/VERYSILENT", "/NOCLOSEAPPLICATIONS"] } else { &["/SILENT"] };
+        (fichier.into(), [l(discret), l(&["/SUPPRESSMSGBOXES", "/NORESTART", if pc { "/ALLUSERS" } else { "/CURRENTUSER" }])].concat())
     }
 }
 
@@ -189,14 +215,25 @@ extern "system" {
     fn WaitForSingleObject(h: isize, ms: u32) -> u32;
     fn CloseHandle(h: isize) -> i32;
 }
+#[link(name = "user32")]
+extern "system" { fn GetSystemMetrics(n: i32) -> i32; }
 
-/// Rôle de la copie : `relance.exe --installer <pid> <exe|msi> <pc|moi> <fichier> <app>`.
+/// L'exe peut être remplacé : aucune fenêtre de l'app ne l'utilise encore.
+fn libre(app: &str) -> bool {
+    (0..20).any(|n| { if n > 0 { thread::sleep(Duration::from_millis(250)); } std::fs::OpenOptions::new().append(true).open(app).is_ok() })
+}
+
+/// Rôle de la copie : `relance.exe --installer <pid> <exe|msi> <pc|moi> <fichier> <app> [fond]`.
 pub fn relancer(args: &[String]) -> Res<()> {
+    let (args, fond) = match args { [a @ .., f] if f == "fond" => (a, true), a => (a, false) };
     let [pid, genre, portee, fichier, app] = args else { return Err(tr("arguments de mise à jour incomplets", "incomplete update arguments").into()) };
     let h = unsafe { OpenProcess(0x0010_0000, 0, pid.parse().map_err(|_| tr("numéro de processus illisible", "unreadable process number"))?) };
     if h != 0 { unsafe { WaitForSingleObject(h, 30_000); CloseHandle(h); } }
-    let (exe, a) = commande(genre, portee == "pc", fichier);
+    // Windows s'éteint, ou l'app est déjà rouverte : la mise à jour attend la prochaine fermeture. 0x2000 : SM_SHUTTINGDOWN.
+    if fond && (unsafe { GetSystemMetrics(0x2000) } != 0 || !libre(app)) { return Ok(()); }
+    let (exe, a) = commande(genre, portee == "pc", fichier, fond);
     let r = Command::new(exe).args(a).status();
+    if fond { return r.map(|_| ()).map_err(|e| e.to_string()); }
     // 3010 : installé, un redémarrage de Windows finira le travail.
     let bilan = match r { Ok(s) if s.success() || s.code() == Some(3010) => "ok".into(), Ok(s) => format!("code {}", s.code().unwrap_or(-1)), Err(e) => e.to_string() };
     Command::new(app).arg("--apres-maj").arg(bilan).spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -246,7 +283,18 @@ mod tests {
     }
     #[test]
     fn meme_portee_qu_a_l_installation() {
-        assert!(commande("exe", false, "x").1.contains(&"/CURRENTUSER".into()) && commande("exe", true, "x").1.contains(&"/ALLUSERS".into()));
-        assert!(commande("msi", true, "x").1.contains(&"ALLUSERS=1".into()) && commande("msi", false, "x").1.contains(&"MSIINSTALLPERUSER=1".into()));
+        assert!(commande("exe", false, "x", false).1.contains(&"/CURRENTUSER".into()) && commande("exe", true, "x", false).1.contains(&"/ALLUSERS".into()));
+        assert!(commande("msi", true, "x", false).1.contains(&"ALLUSERS=1".into()) && commande("msi", false, "x", false).1.contains(&"MSIINSTALLPERUSER=1".into()));
+        assert!(commande("exe", false, "x", true).1.contains(&"/VERYSILENT".into()) && commande("msi", false, "x", true).1.contains(&"/quiet".into()));
+    }
+    #[test]
+    fn arriere_plan_sans_accord_seulement() {
+        assert!(Pose::Exe { pc: false }.sans_accord() && Pose::Msi { pc: false }.sans_accord());
+        assert!(!Pose::Exe { pc: true }.sans_accord() && !Pose::Msi { pc: true }.sans_accord() && !Pose::Portable.sans_accord());
+        // Une version compilée à la main cherche aussi ses mises à jour, puis patiente entre deux recherches.
+        let mut m = Maj { etat: Suivi::Rien, pose: Pose::Portable, rx: None, cherche: None, lancee: false };
+        assert!(possible() && m.a_chercher());
+        m.cherche = Some(Instant::now());
+        assert!(!m.a_chercher());
     }
 }

@@ -118,7 +118,14 @@ L'installation peut concerner tout le PC (par défaut, avec un compte administra
 
 Au premier lancement, le bouton **Chercher mes routeurs** détecte les appareils du réseau. Il reste à ajouter les routeurs souhaités et à saisir leurs identifiants. La langue suit celle de Windows et peut être modifiée dans les paramètres.
 
-À chaque démarrage, l'application recherche une nouvelle version, la télécharge et vérifie son empreinte. Aucune installation n'est effectuée sans validation, et les données sont conservées.
+L'application recherche une nouvelle version au démarrage puis toutes les 6 heures, la télécharge en arrière-plan et vérifie son empreinte. Les données sont toujours conservées. L'installation dépend du choix fait au départ :
+
+- **pour l'utilisateur actuel** : la mise à jour s'installe seule à la fermeture de l'application, ou immédiatement avec le bouton affiché à gauche ;
+- **pour tout le PC** : le bouton lance l'installation, car Windows demande l'accord d'un administrateur.
+
+Les mises à jour automatiques peuvent être désactivées dans les paramètres.
+
+Chaque version publiée contient un fichier `SHA256SUMS.txt`. Pour vérifier un installateur téléchargé : `Get-FileHash fichier.exe` dans PowerShell, puis comparer le résultat.
 
 Installation silencieuse du MSI : `msiexec /i fichier.msi /qn ALLUSERS=1` pour tout le PC (console administrateur), `ALLUSERS=2 MSIINSTALLPERUSER=1` pour l'utilisateur.
 
@@ -143,7 +150,7 @@ cargo build --release
 ./installateurs/construire.ps1
 ```
 
-`construire.ps1` télécharge Inno Setup et WiX dans `target/outils` sans les installer, et demande .NET 6 ou plus récent. Pour ajouter la version ARM64 : `cargo build --release --target aarch64-pc-windows-msvc`, puis `construire.ps1 -ExeArm` suivi du chemin de l'exécutable obtenu. Une version compilée à la main ne cherche pas de mise à jour ; `GITHUB_REPOSITORY=propriétaire/projet` au moment de compiler l'active.
+`construire.ps1` télécharge Inno Setup et WiX dans `target/outils` sans les installer, et demande .NET 6 ou plus récent. Pour ajouter la version ARM64 : `cargo build --release --target aarch64-pc-windows-msvc`, puis `construire.ps1 -ExeArm` suivi du chemin de l'exécutable obtenu. Les mises à jour viennent de ce dépôt ; `GITHUB_REPOSITORY=propriétaire/projet` au moment de compiler en choisit un autre, une valeur vide les désactive.
 
 Essais sans toucher aux vraies données : variables `RESEAU_DOSSIER` (autre dossier) et `RESEAU_COFFRE` (autre coffre de mots de passe).
 

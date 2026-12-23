@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.7
+
+- Mises à jour : elles se téléchargent en arrière-plan. Quand l'application est installée pour l'utilisateur seulement, elles s'installent ensuite toutes seules à sa fermeture. Quand elle est installée pour tout le PC, Windows exige un accord : le bouton à gauche lance l'installation.
+- Mises à jour : la recherche est refaite toutes les 6 heures quand l'application reste ouverte, et plus tôt après un échec.
+- Corrigé : une version compilée à la main ne cherchait jamais de mise à jour.
+- Versions publiées : le fichier `SHA256SUMS.txt` donne l'empreinte de chaque installateur.
+
 ## 0.6.6
 
 - Bbox, contribution de [TheoLanles](https://github.com/TheoLanles) ([#1](https://github.com/stevSTANY/Gipdada-Router/pull/1)) : prise en charge refaite à partir de réponses relevées sur une vraie Bbox Wi-Fi 7. La connexion passe en HTTPS et marche aussi quand le PC n'utilise pas le DNS de la box.
