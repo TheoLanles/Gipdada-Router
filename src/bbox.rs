@@ -4,11 +4,12 @@ use crate::langue::{f, tr};
 use crate::modele::*;
 use serde_json::Value;
 use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant};
 
 const HOTE: &str = "https://mabbox.bytel.fr";
 const FORMULAIRE: &str = "application/x-www-form-urlencoded";
 
-pub struct Bbox { http: ureq::Agent, base: String, ip: String, mdp: String, session: String }
+pub struct Bbox { http: ureq::Agent, base: String, ip: String, mdp: String, session: String, voisins: Vec<Voisin> }
 
 /// Agent qui joint toujours `ip`, quel que soit le nom demandé. Le certificat reste vérifié.
 fn agent_vers(ip: &str) -> ureq::Agent {
@@ -79,6 +80,51 @@ fn par_repeteur(r: &Value, clients: &mut [Client]) {
     }
 }
 
+/// Entre deux questions pendant une recherche, et sa durée la plus longue : un PC relié en Wi-Fi peut être coupé deux minutes.
+#[cfg(not(test))]
+const PAUSE: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const PAUSE: Duration = Duration::from_millis(5);
+const RECHERCHE: Duration = Duration::from_secs(150);
+
+/// « 22:30 » → 1350.
+fn minutes(h: &str) -> Option<u16> {
+    let (h, m) = h.trim().split_once(':')?;
+    Some(h.parse::<u16>().ok().filter(|h| *h <= 24)? * 60 + m.parse::<u16>().ok().filter(|m| *m < 60)?)
+}
+
+/// Pauses Wi-Fi actives. Sur la box, 0 est dimanche.
+fn coupures(regles: &Value) -> Vec<Coupure> {
+    let mut l: Vec<Coupure> = liste(regles).filter(|r| vrai(&r["enable"])).filter_map(|r| {
+        let t = txt(&r["intervals"]);
+        let (debut, fin) = t.split_once(',')?;
+        let (debut, fin) = (minutes(debut)?, minutes(fin)?);
+        Some(txt(&r["occurency"]).split(',').filter_map(|j| j.trim().parse::<u8>().ok()).filter(|j| *j < 7).map(|j| Coupure { jour: if j == 0 { 7 } else { j }, debut, fin }).collect::<Vec<_>>())
+    }).flatten().collect();
+    l.sort_by_key(|c| (c.jour, c.debut));
+    l
+}
+
+/// (jours, heures) à envoyer : une pause par horaire, avec tous ses jours.
+fn pauses(l: &[Coupure]) -> Vec<(String, String)> {
+    let mut p: Vec<(String, String)> = vec![];
+    for c in l {
+        let heures = format!("{:02}:{:02},{:02}:{:02}", c.debut / 60, c.debut % 60, c.fin / 60, c.fin % 60);
+        let jour = (c.jour % 7).to_string();
+        match p.iter_mut().find(|x| x.1 == heures) { Some(x) => x.0 += &format!(",{jour}"), None => p.push((jour, heures)) }
+    }
+    p
+}
+
+/// Réseaux voisins d'une bande. La box donne le signal en pour cent.
+fn voisins(v: &Value, bande: u8) -> Vec<Voisin> {
+    liste(&v["scan"]).map(|r| {
+        let s = nombre(&r["rssi"]).unwrap_or(0);
+        let mode = txt(&r["mode"]).to_lowercase();
+        Voisin { nom: texte(&r["ssid"]), canal: nombre(&r["channel"]).unwrap_or(0) as u32, signal: if s < 0 { s } else { s.min(100) / 2 - 100 }, bande, protege: !["open", "none"].contains(&mode.as_str()) }
+    }).collect()
+}
+
 /// Corps de formulaire. Il est aussi recopié dans un en-tête : rien d'autre que de l'ASCII.
 fn formulaire(params: &[(&str, &str)]) -> String {
     let coder = |s: &str| s.bytes().map(|o| if o.is_ascii_alphanumeric() || b"-_.~".contains(&o) { (o as char).to_string() } else { format!("%{o:02X}") }).collect::<String>();
@@ -116,7 +162,7 @@ fn liaison(lien: &str, bande: &str) -> String {
 }
 
 impl Bbox {
-    pub fn new(ip: &str) -> Self { Self { http: agent_vers(ip), base: format!("{HOTE}/api/v1"), ip: ip.into(), mdp: String::new(), session: String::new() } }
+    pub fn new(ip: &str) -> Self { Self { http: agent_vers(ip), base: format!("{HOTE}/api/v1"), ip: ip.into(), mdp: String::new(), session: String::new(), voisins: vec![] } }
 
     /// Err((code HTTP, message)), code 0 si la box ne répond pas.
     fn demande(&self, verbe: &str, chemin: &str, corps: &str) -> Result<ureq::Response, (u16, String)> {
@@ -221,6 +267,108 @@ impl Bbox {
         e.wifi = Some(["24", "5", "6"].iter().any(|b| vrai(&w["radio"][*b]["enable"])));
         let invite = &w["ssid"]["guest"]["enable"];
         e.invite = (!invite.is_null()).then(|| vrai(invite));
+        e.voisins = self.voisins.clone();
+        // Facultatif, comme DynDNS et le téléphone : tous les modèles n'ont pas ces pages.
+        let _ = self.lire_horaires(e);
+        Ok(())
+    }
+
+    fn programme(&mut self) -> Res<Value> { Ok(self.lire("wireless/scheduler")?["wireless"]["scheduler"].take()) }
+
+    fn lire_horaires(&mut self, e: &mut Etat) -> Res<()> {
+        let p = self.programme()?;
+        e.horaires = p["savedRules"].is_array().then(|| Horaires { actif: vrai(&p["enable"]), coupures: coupures(&p["savedRules"]) });
+        Ok(())
+    }
+
+    /// Les nouvelles pauses sont créées avant d'effacer les anciennes : un refus de la box ne fait rien perdre.
+    fn programmer(&mut self, h: &Horaires) -> Res<()> {
+        if h.actif && h.coupures.is_empty() { return Err(tr("Aucune coupure à programmer", "No switch-off to schedule").into()); }
+        let avant = self.programme()?["savedRules"].take();
+        let mut voulues = h.coupures.clone();
+        voulues.sort_by_key(|c| (c.jour, c.debut));
+        if coupures(&avant) != voulues {
+            let ids = |v: &Value| liste(v).map(|r| txt(&r["id"])).collect::<Vec<_>>();
+            let pris: Vec<String> = liste(&avant).map(|r| texte(&r["name"])).collect();
+            let mut noms = (1..).map(|n| format!("Pause {n}")).filter(|n| !pris.contains(n));
+            for (jours, heures) in pauses(&voulues) {
+                let nom = noms.next().unwrap_or_default();
+                if let Err(x) = self.appel("POST", "wireless/scheduler/rule", &[("name", &nom), ("occurency", &jours), ("intervals", &heures), ("enable", "1")]) {
+                    let anciennes = ids(&avant);
+                    let apres = self.programme().unwrap_or_default();
+                    for id in ids(&apres["savedRules"]).iter().filter(|i| !anciennes.contains(i)) { let _ = self.appel("DELETE", &format!("wireless/scheduler/rule/{id}"), &[]); }
+                    return Err(x);
+                }
+            }
+            // Une pause désactivée sur la page de la box y reste.
+            for r in liste(&avant).filter(|r| vrai(&r["enable"])) { self.appel("DELETE", &format!("wireless/scheduler/rule/{}", txt(&r["id"])), &[])?; }
+        }
+        self.appel("PUT", "wireless/scheduler", &[("enable", un(h.actif))])?;
+        Ok(())
+    }
+
+    /// Comme la page de la box : une bande après l'autre, en attendant que le Wi-Fi soit prêt.
+    fn chercher_voisins(&mut self) -> Res<()> {
+        let w = self.lire("wireless")?["wireless"].take();
+        let bandes: Vec<(&str, u8)> = [("24", 2), ("5", 5), ("6", 6)].into_iter().filter(|b| vrai(&w["radio"][b.0]["enable"])).collect();
+        if bandes.is_empty() { return Err(tr("Le Wi-Fi est éteint : allume-le pour chercher les réseaux voisins", "The Wi-Fi is off: turn it on to look for nearby networks").into()); }
+        let trop_long = || tr("La Bbox n'a pas fini la recherche, réessaie dans quelques minutes", "The Bbox did not finish the search, try again in a few minutes").to_string();
+        let limite = Instant::now() + RECHERCHE;
+        let mut vus = vec![];
+        for (id, bande) in bandes {
+            let page = format!("wireless/{id}/neighborhood");
+            loop {
+                if self.lire("wireless").is_ok_and(|w| ["", "Configured"].contains(&txt(&w["wireless"]["status"]).as_str())) { break; }
+                if Instant::now() > limite { return Err(trop_long()); }
+                std::thread::sleep(PAUSE);
+            }
+            let avant = nombre(&self.lire(&page)?["lastscan"]).unwrap_or(0);
+            self.appel("PUT", &page, &[])?;
+            loop {
+                std::thread::sleep(PAUSE);
+                // Ce PC peut perdre le Wi-Fi pendant la recherche : une lecture ratée n'est pas une erreur.
+                if let Ok(v) = self.lire(&page) {
+                    match nombre(&v["lastscan"]) {
+                        Some(-1) => return Err(tr("La Bbox change de canal Wi-Fi, réessaie dans une minute", "The Bbox is changing Wi-Fi channel, try again in a minute").into()),
+                        Some(n) if n != 0 && n != avant => { vus.extend(voisins(&v, bande)); break; }
+                        _ => {}
+                    }
+                }
+                if Instant::now() > limite { return Err(trop_long()); }
+            }
+        }
+        vus.sort_by_key(|v| (v.bande, -v.signal));
+        self.voisins = vus;
+        Ok(())
+    }
+
+    fn lire_dyndns(&mut self, e: &mut Etat) -> Res<()> {
+        let d = self.lire("dyndns")?["dyndns"].take();
+        if d.is_null() { return Ok(()); }
+        e.dyndns = Some(DynDns { actif: vrai(&d["enable"]), services: liste(&d["servercapabilities"]).map(|s| txt(&s["name"])).filter(|n| !n.is_empty()).collect(),
+            hotes: liste(&d["domain"]).map(|h| HoteDns { service: txt(&h["server"]), nom: txt(&h["host"]), utilisateur: txt(&h["username"]), etat: txt(&h["status"]["status"]), date: date(&h["status"]["date"]) }).collect() });
+        Ok(())
+    }
+
+    /// Appels des lignes en place, sans les effacer ni les marquer comme lus.
+    fn lire_telephone(&mut self, e: &mut Etat) -> Res<()> {
+        let v = self.lire("voip")?;
+        let mut t = Telephone::default();
+        let mut appels = vec![];
+        for l in liste(&v["voip"]) {
+            // « +33123456789@domaine » ; vide si la ligne n'existe pas.
+            let uri = txt(&l["uri"]);
+            let numero = uri.split('@').next().unwrap_or("").trim_start_matches("sip:");
+            if numero.is_empty() { continue; }
+            t.lignes.push(Ligne { nom: "Ligne".into(), numero: numero.into(), marche: l["status"] == "Up" });
+            if let Ok(j) = self.lire(&format!("voip/fullcalllog/{}", txt(&l["id"]))) { appels.extend(liste(&j["calllog"]).cloned()); }
+        }
+        appels.sort_by_key(|a| std::cmp::Reverse(nombre(&a["date"])));
+        t.appels = appels.iter().map(|a| {
+            let entrant = a["type"] != "out";
+            Appel { entrant, manque: entrant && !vrai(&a["answered"]), nom: String::new(), numero: txt(&a["number"]), date: crate::livebox::date(&Value::String(iso(nombre(&a["date"]).unwrap_or(0)))), duree: nombre(&a["duree"]).unwrap_or(0) }
+        }).collect();
+        e.telephone = (!t.lignes.is_empty()).then_some(t);
         Ok(())
     }
 
@@ -357,16 +505,42 @@ impl Bbox {
 impl Routeur for Bbox {
     fn connecter(&mut self, mdp: &str) -> Res<()> { self.mdp = mdp.into(); self.ouvrir() }
 
-    fn etapes(&self) -> usize { 6 }
+    fn etapes(&self) -> usize { 7 }
 
     fn lire_etape(&mut self, n: usize, e: &mut Etat) -> Res<()> {
-        let r = match n { 0 => return self.lire_infos(e), 1 => self.lire_wifi(e), 2 => self.lire_regles(e), 3 => self.lire_parefeu(e), 4 => self.lire_dhcp(e), _ => self.lire_appareils(e) };
+        let r = match n { 0 => return self.lire_infos(e), 1 => self.lire_wifi(e), 2 => self.lire_regles(e), 3 => self.lire_parefeu(e), 4 => self.lire_dhcp(e), 5 => { let _ = self.lire_dyndns(e); let _ = self.lire_telephone(e); Ok(()) } _ => self.lire_appareils(e) };
         if let Err(x) = r { e.avertissements.push(x); }
         Ok(())
     }
 
+    fn relire(&mut self, a: &Action, e: &mut Etat) -> Res<()> {
+        match a {
+            Action::Voisins => { e.voisins = self.voisins.clone(); Ok(()) }
+            Action::Horaires(_) => self.lire_horaires(e),
+            Action::DynDns(_) | Action::AjouterDns(_) | Action::SupprimerDns(_) => self.lire_dyndns(e),
+            Action::RegleActive(..) | Action::SupprimerRegle(_) | Action::AjouterRegle(_) => {
+                let mut n = Etat::default();
+                self.lire_regles(&mut n)?;
+                e.regles = n.regles;
+                Ok(())
+            }
+            Action::Ping(..) | Action::Dmz(_) => self.lire_parefeu(e),
+            Action::Reserver(..) | Action::Liberer(_) | Action::Plage(..) => self.lire_dhcp(e),
+            _ => { *e = Routeur::lire(self)?; Ok(()) }
+        }
+    }
+
     fn agir(&mut self, a: &Action) -> Res<String> {
         match a {
+            Action::Horaires(h) => self.programmer(h)?,
+            Action::Voisins => { self.chercher_voisins()?; return Ok(tr("Lecture terminée", "Reading finished").into()); }
+            Action::DynDns(on) => { self.appel("PUT", "dyndns", &[("enable", un(*on))])?; }
+            Action::AjouterDns(n) => { self.appel("POST", "dyndns", &[("enable", "1"), ("server", &n.service), ("record", "A"), ("host", n.nom.trim()), ("username", n.utilisateur.trim()), ("password", &n.mdp.0), ("device", "")])?; }
+            Action::SupprimerDns(nom) => {
+                let d = self.lire("dyndns")?;
+                let id = liste(&d["dyndns"]["domain"]).find(|h| txt(&h["host"]) == *nom).map(|h| txt(&h["id"])).ok_or(tr("Ce nom n'est plus sur la Bbox", "This name is no longer on the Bbox"))?;
+                self.appel("DELETE", &format!("dyndns/{id}"), &[])?;
+            }
             Action::Wifi(on) => { self.appel("PUT", "wireless", &[("radio.enable", un(*on))])?; }
             Action::Invite(on) => { self.appel("PUT", "wireless/guestenable", &[("enable", un(*on))])?; }
             Action::Reseau(bandes, nom, cle) => self.changer_reseau(bandes, nom, cle.as_ref())?,
@@ -449,6 +623,12 @@ mod tests {
             "wan/ip" => json!({"wan": {"ip": {"address": "203.0.113.5", "state": "Up", "ip6address": [{"ipaddress": "2001:db8::1"}]}, "link": {"state": "Up"}}}),
             "wan/ip/stats" => json!({"wan": {"ip": {"stats": {"rx": {"maxBandwidth": 8000000}, "tx": {"maxBandwidth": "1000000"}}}}}),
             "wireless" => json!({"wireless": {"unified": 1, "capabilities": {"5": [{"channel": 36, "ht": {"20": "36", "80": "36-48", "160": "36-64"}}, {"channel": 40, "ht": {"20": "40"}}, {"channel": 100, "ht": {"20": "100", "160": "100-128"}}], "6": [{"channel": "5", "ht": {"320": "5"}}, {"channel": "21", "ht": {"320": ""}}]}, "radio": {"24": radio(6, 20), "5": radio(36, 160), "6": radio(5, 320), "guest": {"enable": 0}}, "ssid": {"24": ssid.clone(), "5": ssid.clone(), "6": ssid, "mlo": {"id": "maison-Plus", "enable": 1, "hidden": 0}, "guest": {"enable": 0}}}}),
+            "wireless/scheduler" => json!({"wireless": {"scheduler": {"now": "2026-12-23T14:00:00+0100", "enable": 1, "rules": [], "savedRules": [
+                {"id": 4, "name": "nuit", "enable": 1, "occurency": "1,2,0", "intervals": "23:30,06:00"}, {"id": 5, "name": "Pause 1", "enable": 0, "occurency": "3", "intervals": "10:00,11:00"}]}}}),
+            "wireless/24/neighborhood" | "wireless/5/neighborhood" | "wireless/6/neighborhood" => json!({"scan": [], "lastscan": 0}),
+            "dyndns" => json!({"dyndns": {"enable": 0, "servercapabilities": [{"name": "no-ip", "support": ["IPv4"]}, {"name": "ovh", "support": ["IPv4"]}], "domaincount": 1, "domain": [{"id": 6, "enable": 1, "server": "no-ip", "record": "A", "host": "maison.ddns.net", "username": "moi", "status": {"status": "ok", "ip": "203.0.113.5", "date": "2026-12-20T10:00:00+0100"}}]}}),
+            "voip" => json!({"voip": [{"id": 1, "status": "Up", "uri": "+33100000001@exemple.fr"}, {"id": 2, "status": "Down", "uri": ""}]}),
+            "voip/fullcalllog/1" => json!({"calllog": [{"id": 1, "number": "0100000002", "date": 1766490000, "type": "in", "answered": 0, "duree": 0}, {"id": 3, "number": "0100000003", "date": 1766490200, "type": "out", "answered": 1, "duree": 65}, {"id": 2, "number": "", "date": 1766490100, "type": "in", "answered": 1, "duree": 12}]}),
             "nat/rules" => json!({"nat": {"enable": 1, "rules": [{"id": 3, "enable": 1, "description": "TÃ©lÃ©", "externalip": "", "externalport": "5000:5002", "internalport": "5000:5002", "internalip": "192.168.1.9", "protocol": "tcp,udp"}]}}),
             "upnp/igd/rules" => json!({"upnp": {"igd": {"rules": [{"id": 1, "enable": 1, "description": "jeu", "externalport": 51413, "internalport": 51413, "internalip": "192.168.1.8", "protocol": "tcp"}]}}}),
             "firewall/pingresponder" => json!({"firewall": {"pingresponder": {"enable": 1}}}),
@@ -516,6 +696,66 @@ mod tests {
         // Refusées avant d'atteindre la box.
         for a in [regle("5000-5002", "6000-6002"), regle("55441", "80"), Action::Canal("5".into(), Some(40)), Action::Radio("5".into(), false), Action::Reseau(vec!["24".into()], "Été".into(), None), Action::Reseau(vec!["24".into()], "Maison".into(), None), Action::Bloquer("02:00:00:00:00:01".into(), true)] { assert!(b.agir(&a).is_err()); }
         assert_eq!(vues.lock().unwrap().len(), 25);
+    }
+
+    #[test]
+    fn telephone_dyndns_et_horaires() {
+        let vues: Arc<Mutex<Vec<String>>> = Arc::default();
+        let journal = vues.clone();
+        let mut b = vers(fausse(move |v, c, corps| {
+            if v == "GET" { return reponse(c); }
+            journal.lock().unwrap().push(format!("{v} {c} {corps}").trim().into());
+            // Une plage refusée par la box.
+            (!corps.contains("12%3A00")).then_some(Value::Null)
+        }));
+        b.connecter("s&cret").unwrap();
+        let mut e = Routeur::lire(&mut b).unwrap();
+        let t = e.telephone.as_ref().unwrap();
+        assert_eq!(t.lignes.iter().map(|l| (l.numero.as_str(), l.marche)).collect::<Vec<_>>(), [("+33100000001", true)]);
+        assert_eq!(t.appels.iter().map(|a| (a.numero.as_str(), a.entrant, a.manque, a.duree)).collect::<Vec<_>>(), [("0100000003", false, false, 65), ("", true, false, 12), ("0100000002", true, true, 0)]);
+        let d = e.dyndns.as_ref().unwrap();
+        assert_eq!((d.actif, d.services.join(" "), d.hotes[0].nom.as_str(), d.hotes[0].etat.as_str(), d.hotes[0].date.as_str()), (false, "no-ip ovh".into(), "maison.ddns.net", "ok", "20/12/2026 10:00"));
+        let h = e.horaires.clone().unwrap();
+        let c = |jour, debut, fin| Coupure { jour, debut, fin };
+        assert_eq!(h, Horaires { actif: true, coupures: vec![c(1, 1410, 360), c(2, 1410, 360), c(7, 1410, 360)] });
+        // Arrêter ou relancer le même programme ne touche pas aux pauses.
+        b.agir(&Action::Horaires(Horaires { actif: false, ..h })).unwrap();
+        b.agir(&Action::Horaires(Horaires { actif: true, coupures: vec![c(1, 0, 360), c(6, 60, 420), c(7, 0, 360)] })).unwrap();
+        b.agir(&Action::DynDns(true)).unwrap();
+        b.agir(&Action::AjouterDns(NouveauDns { service: "ovh".into(), nom: "a.exemple.fr".into(), utilisateur: "moi".into(), mdp: Secret("x&y".into()) })).unwrap();
+        b.agir(&Action::SupprimerDns("maison.ddns.net".into())).unwrap();
+        assert_eq!(std::mem::take(&mut *vues.lock().unwrap()), ["PUT wireless/scheduler enable=0",
+            "POST wireless/scheduler/rule name=Pause%202&occurency=1%2C0&intervals=00%3A00%2C06%3A00&enable=1", "POST wireless/scheduler/rule name=Pause%203&occurency=6&intervals=01%3A00%2C07%3A00&enable=1",
+            "DELETE wireless/scheduler/rule/4", "PUT wireless/scheduler enable=1", "PUT dyndns enable=1",
+            "POST dyndns enable=1&server=ovh&record=A&host=a.exemple.fr&username=moi&password=x%26y&device=", "DELETE dyndns/6"]);
+        // Pause refusée : les anciennes restent.
+        assert!(b.agir(&Action::Horaires(Horaires { actif: true, coupures: vec![c(1, 720, 780)] })).is_err());
+        assert!(b.agir(&Action::SupprimerDns("inconnu.fr".into())).is_err());
+        assert_eq!(vues.lock().unwrap().len(), 1);
+        // Relecture ciblée : rien n'est ajouté en double.
+        let n = e.regles.len();
+        b.relire(&Action::RegleActive("3".into(), true), &mut e).unwrap();
+        assert_eq!(e.regles.len(), n);
+    }
+
+    #[test]
+    fn reseaux_voisins() {
+        let faites: Arc<Mutex<Vec<String>>> = Arc::default();
+        let mut b = vers(fausse(move |v, c, _| {
+            let mut f = faites.lock().unwrap();
+            if v == "PUT" { f.push(c.into()); return Some(Value::Null); }
+            if !f.iter().any(|x| x == c) { return reponse(c); }
+            Some(match c {
+                "wireless/24/neighborhood" => json!({"lastscan": 1766490000, "scan": [{"ssid": "loin", "rssi": 20, "channel": 11, "macaddress": "02:00:00:00:00:21", "mode": "WPA2"}, {"ssid": "prÃ¨s", "rssi": "90", "channel": 1, "mode": "WPA2"}]}),
+                "wireless/5/neighborhood" => json!({"lastscan": 1766490010, "scan": [{"ssid": "", "rssi": -70, "channel": 36, "mode": "Open"}]}),
+                _ => json!({"lastscan": 1766490020, "scan": []}),
+            })
+        }));
+        b.connecter("s&cret").unwrap();
+        b.agir(&Action::Voisins).unwrap();
+        let mut e = Etat::default();
+        b.relire(&Action::Voisins, &mut e).unwrap();
+        assert_eq!(e.voisins.iter().map(|v| (v.nom.as_str(), v.bande, v.canal, v.signal, v.protege)).collect::<Vec<_>>(), [("près", 2, 1, -55, true), ("loin", 2, 11, -90, true), ("", 5, 36, -70, false)]);
     }
 
     #[test]

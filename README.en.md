@@ -64,10 +64,10 @@ The screenshots below show a fictitious network.
 | Change the Wi-Fi channel | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Change the Wi-Fi name and password | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
 | Hide the Wi-Fi name | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Wi-Fi schedule | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Wi-Fi schedule | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Guest Wi-Fi duration | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Wi-Fi power and channel width | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Nearby Wi-Fi networks | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Nearby Wi-Fi networks | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Disconnect a device from the Wi-Fi | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Wi-Fi QR code and sharing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
 | Open and close ports | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -77,10 +77,11 @@ The screenshots below show a fictitious network.
 | Turn UPnP on or off | ✅ | ✅ | ✅ ⁵ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
 | Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ➖ | ✅ ⁶ | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ |
 | Range of addresses handed out | ✅ | ✅ | ✅ | ➖ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| DynDNS, backup, restart history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| DynDNS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Backup, restart history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Wi-Fi standards supported | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Ethernet ports: speed, live traffic | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ ⁸ | ✅ | ✅ | ❌ |
-| Call log (read-only) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Call log (read-only) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Router name | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | TV boxes: link, signal, status | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ ¹⁰ | ❌ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ |
 | Wi-Fi repeaters and their devices | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
