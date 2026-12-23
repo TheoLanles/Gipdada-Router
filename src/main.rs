@@ -158,7 +158,8 @@ fn capacites(genre: &str, principal: bool) -> Capacites {
         "asus" if principal => Capacites { canal: false, radio: true, renommer: false, reseau: false, cacher: false, plage: false, couper: false, ..tout },
         "asus" => Capacites { radio: true, local: true, ..Default::default() },
         "fritz" => Capacites { radio: true, clients: true, ports: true, local: true, renommer: true, blocage: true, couper: true, ..Default::default() },
-        "bbox" => Capacites { radio: true, clients: true, ports: true, local: true, ..Default::default() },
+        // Renommer y fixerait aussi l'adresse IP, et son blocage passe par un planning commun à plusieurs appareils.
+        "bbox" => Capacites { radio: true, oublier: true, renommer: false, blocage: false, reseau: false, cacher: false, ..tout },
         "miwifi" => Capacites { canal: true, radio: true, local: true, reseau: true, cacher: true, nommer: true, clients: principal, ports: principal, parefeu: principal, dhcp: principal, upnp: principal, dmz: principal, ..Default::default() },
         "upnp" => Capacites { ports: true, ..Default::default() },
         _ => Capacites { local: true, ..Default::default() },
@@ -919,7 +920,7 @@ impl App {
                     if self.ajout_rx.is_some() { ui.spinner(); }
                 });
                 if let Some(x) = &self.ajout_erreur { ui.colored_label(rouge(), x); }
-                ui.label(RichText::new(tr("Réglables depuis l'app : Livebox, Freebox, box SFR, routeurs OpenWrt et Xiaomi (MiWiFi). Pour les autres marques (Bbox, TP-Link, ASUS, Netgear…), les ports seulement, si l'UPnP du routeur est activé.", "Managed by the app: Livebox, Freebox, SFR Box, OpenWrt and Xiaomi (MiWiFi) routers. For other brands (Bbox, TP-Link, ASUS, Netgear…), ports only, if UPnP is enabled on the router.")).weak());
+                ui.label(RichText::new(tr("Réglables depuis l'app : Livebox, Freebox, box SFR, Bbox, FRITZ!Box, routeurs OpenWrt, Xiaomi (MiWiFi), ASUS, MikroTik et Ubiquiti UniFi. Pour les autres marques (TP-Link, Netgear…), les ports seulement, si l'UPnP du routeur est activé.", "Managed by the app: Livebox, Freebox, SFR Box, Bbox, FRITZ!Box, OpenWrt, Xiaomi (MiWiFi), ASUS, MikroTik and Ubiquiti UniFi routers. For other brands (TP-Link, Netgear…), ports only, if UPnP is enabled on the router.")).weak());
             });
             // Prises CPL, répéteurs… : vus par la Livebox, mais sans page de réglage à piloter.
             let l: Vec<&Client> = self.clients().filter(|c| { let d = |k: &str| c.details.iter().find(|x| x.0 == k).map_or("", |x| x.1.as_str());
