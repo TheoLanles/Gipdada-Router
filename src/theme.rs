@@ -65,6 +65,7 @@ pub mod ic {
     pub const DOSSIER: &str = "\u{E838}";
     pub const REPRENDRE: &str = "\u{E777}";
     pub const LIEN: &str = "\u{E71B}";
+    pub const ETIQUETTE: &str = "\u{E8EC}";
 }
 
 /// Voile blanc, ou noir sur fond clair. a = opacité sur 255. (`from_white_alpha` d'egui corrige le gamma et sort bien trop clair.)
@@ -509,15 +510,24 @@ pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: i
     }).inner
 }
 
-/// Onglets soulignés, à la manière des applis Windows 11. Renvoie celui sur lequel on vient de cliquer.
-pub fn onglets(ui: &mut Ui, id: &str, noms: &[String], actif: usize) -> Option<usize> {
+/// Onglets (icône, nom) soulignés, à la manière des applis Windows 11. Renvoie celui sur lequel on vient de cliquer.
+pub fn onglets(ui: &mut Ui, id: &str, noms: &[(&str, String)], actif: usize) -> Option<usize> {
     let mut choisi = None;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 20.0;
+        // Fenêtre étroite : onglets plus serrés, puis sans icônes, pour que le dernier reste atteignable.
+        let police = TextStyle::Button.resolve(ui.style());
+        let textes: f32 = noms.iter().map(|(_, t)| ui.painter().layout_no_wrap(t.clone(), police.clone(), encre(255)).rect.width()).sum();
+        let (n, place_libre) = (noms.len() as f32, ui.available_width());
+        let tient = |icones: f32, ecart: f32| textes + n * icones + (n - 1.0) * ecart <= place_libre;
+        let (icones, ecart) = if tient(22.0, 20.0) { (true, 20.0) } else if tient(22.0, 11.0) { (true, 11.0) } else if tient(0.0, 20.0) { (false, 20.0) } else { (false, 9.0) };
+        ui.spacing_mut().item_spacing.x = ecart;
+        ui.spacing_mut().icon_spacing = 6.0;
         let mut place = None;
-        for (i, t) in noms.iter().enumerate() {
+        for (i, (ic, t)) in noms.iter().enumerate() {
             let texte = RichText::new(t).color(if i == actif { encre(255) } else { encre(190) });
-            let r = ui.add(Button::new(texte).frame(false).min_size(vec2(0.0, 34.0)));
+            let dessin = icone(ic, 14.0).color(if i == actif { accent() } else { encre(190) });
+            let b = if icones { Button::new((dessin, texte)) } else { Button::new(texte) };
+            let r = ui.add(b.frame(false).min_size(vec2(0.0, 34.0)));
             let barre = |l: f32| Rect::from_center_size(r.rect.center_bottom() - vec2(0.0, 2.0), vec2(l, 3.0));
             if i == actif { place = Some(barre(18.0)); } else if r.hovered() { ui.painter().rect_filled(barre(8.0), 2, voile(60)); }
             if r.clicked() { choisi = Some(i); }

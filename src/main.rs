@@ -1961,7 +1961,11 @@ impl App {
         if self.a_des_outils(&e) || e.maj.is_some() || e.reglages.iter().any(|r| reglages::fiche(&r.id).page == Onglet::Systeme) || e.dyndns.is_some() || e.sauvegarde.is_some() || !e.redemarrages.is_empty() { l.push((Onglet::Systeme, tr("Système", "System").into())); }
         // Un OpenWrt passé en réplique n'a plus l'onglet demandé.
         let o = if l.iter().any(|x| x.0 == o) { o } else { Onglet::Resume };
-        let (cles, noms): (Vec<Onglet>, Vec<String>) = l.into_iter().unzip();
+        let dessin = |o: &Onglet| match o {
+            Onglet::Resume => ic::INFO, Onglet::Appareils => ic::APPAREILS, Onglet::Wifi => ic::WIFI, Onglet::Ports => ic::MONDE,
+            Onglet::Parefeu => ic::BOUCLIER, Onglet::Dhcp => ic::ETIQUETTE, Onglet::Telephone => ic::TELEPHONE, Onglet::Systeme => ic::REGLAGES,
+        };
+        let (cles, noms): (Vec<Onglet>, Vec<(&str, String)>) = l.into_iter().map(|(o, t)| (o.clone(), (dessin(&o), t))).unzip();
         if let Some(n) = onglets(ui, &id, &noms, cles.iter().position(|x| *x == o).unwrap_or(0)) { self.aller(Page::Routeur(id.clone(), cles[n].clone())); }
         ui.add_space(4.0);
         let rang = cles.iter().position(|x| *x == o).unwrap_or(0);
