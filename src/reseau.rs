@@ -4,6 +4,7 @@ use std::net::{Ipv4Addr, UdpSocket, SocketAddr};
 #[link(name = "iphlpapi")]
 extern "system" {
     fn GetIpAddrTable(table: *mut u32, taille: *mut u32, trier: i32) -> u32;
+    fn GetIpNetTable(table: *mut u32, taille: *mut u32, trier: i32) -> u32;
     fn GetBestRoute(vers: u32, depuis: u32, route: *mut u32) -> u32;
 }
 
@@ -27,6 +28,22 @@ pub fn passerelle() -> Option<Ipv4Addr> {
     let mut r = [0u32; 14];
     let ok = unsafe { GetBestRoute(u32::from_le_bytes([192, 0, 2, 1]), 0, r.as_mut_ptr()) } == 0;
     Some(adresse(r[3])).filter(|a| ok && a.is_private())
+}
+
+/// (adresse IP, adresse MAC) des appareils que Windows connaît déjà. Rien n'est envoyé sur le réseau.
+pub fn voisins() -> Vec<(Ipv4Addr, String)> {
+    let mut taille = 0u32;
+    unsafe { GetIpNetTable(std::ptr::null_mut(), &mut taille, 0); }
+    let mut t = vec![0u32; taille as usize / 4 + 96];
+    taille = t.len() as u32 * 4;
+    if unsafe { GetIpNetTable(t.as_mut_ptr(), &mut taille, 0) } != 0 { return vec![]; }
+    // Nombre de lignes, puis 6 mots par ligne : carte, longueur de la MAC, MAC sur deux mots, adresse, type (2 : périmé).
+    let l: Vec<(Ipv4Addr, String)> = t[1..].chunks_exact(6).take(t[0] as usize).filter(|l| l[1] == 6 && l[5] != 2).map(|l| {
+        let m: Vec<String> = l[2].to_le_bytes().iter().chain(&l[3].to_le_bytes()[..2]).map(|b| format!("{b:02X}")).collect();
+        (adresse(l[4]), m.join(":"))
+    }).filter(|(a, _)| a.is_private()).collect();
+    // Un répéteur peut répondre à la place des autres : une MAC pour plusieurs adresses ne prouve rien.
+    l.iter().filter(|x| !l.iter().any(|y| y.1 == x.1 && y.0 != x.0)).cloned().collect()
 }
 
 /// Adresse du PC sur la route d'Internet. « connect » en UDP choisit la carte réseau mais n'envoie rien.
@@ -72,6 +89,10 @@ mod tests {
     #[test]
     fn cartes_lisibles() {
         for (a, m) in cartes() { assert!(a.is_private() && u32::from(m).leading_ones() == 32 - u32::from(m).trailing_zeros(), "{a} {m}"); }
+    }
+    #[test]
+    fn voisins_lisibles() {
+        for (a, m) in voisins() { assert!(a.is_private() && m.len() == 17, "{a} {m}"); }
     }
     #[test]
     fn ou_chercher() {

@@ -148,6 +148,26 @@ fn fabriquer(genre: &str, ip: &str) -> Box<dyn Routeur> {
 /// Les box portent souvent le téléphone : prudence avant de les redémarrer ou de les analyser.
 fn est_box(genre: &str) -> bool { matches!(genre, "livebox" | "freebox" | "sfr" | "bbox" | "fritz") }
 
+/// Routeur qui mène à Internet, d'après la route de ce PC et ce que disent les routeurs ajoutés.
+fn sortie(pc: Option<&str>, l: &[(&Config, Option<&Etat>)]) -> Option<String> {
+    let prive = |v: &str| v.split([' ', '/', '\n']).next().and_then(|v| v.parse::<std::net::Ipv4Addr>().ok()).filter(|a| a.is_private()).map(|a| a.to_string());
+    let mut ip = pc.filter(|ip| l.is_empty() || l.iter().any(|(c, _)| c.ip == *ip || ip_voisine(&c.ip, ip))).map(String::from).or_else(|| {
+        // VPN : la route du PC ne dit rien de la maison. Les bornes, elles, connaissent leur passerelle.
+        let mut n: std::collections::BTreeMap<String, usize> = Default::default();
+        for v in l.iter().filter_map(|x| x.1).flat_map(|e| &e.plus).filter(|x| x.0.to_lowercase().ends_with("passerelle")).filter_map(|x| prive(&x.1)) { *n.entry(v).or_default() += 1; }
+        n.into_iter().max_by_key(|x| x.1).map(|x| x.0)
+    })?;
+    // Un routeur derrière un autre a une adresse « Internet » privée : la vraie box est au-dessus.
+    for _ in 0..3 {
+        let Some(e) = l.iter().find(|x| x.0.ip == ip).and_then(|x| x.1) else { break };
+        let info = |k: &str| e.infos.iter().find(|i| i.0 == k).and_then(|i| prive(&i.1));
+        let (Some(wan), haut) = (info("Adresse IPv4"), info("Passerelle Internet")) else { break };
+        let Some((c, _)) = l.iter().find(|(c, _)| c.ip != ip && (Some(&c.ip) == haut.as_ref() || est_box(&c.genre) && ip_voisine(&c.ip, &wan))) else { break };
+        ip = c.ip.clone();
+    }
+    Some(ip)
+}
+
 /// Nom d'utilisateur d'usine ; None si ce routeur n'en demande pas.
 fn utilisateur_usine(genre: &str) -> Option<&'static str> { match genre { "openwrt" => Some("root"), "freebox" | "upnp" | "bbox" | "switch" => None, /* Nom fixe d'une box protégée par un simple mot de passe. */ "fritz" => Some("dslf-config"), _ => Some("admin") } }
 
@@ -254,10 +274,9 @@ fn texte_long(ui: &mut egui::Ui, t: &str, max: f32) {
     ui.add(egui::Label::new(g).selectable(true));
 }
 
-/// Petit « Copié » à côté du curseur, pendant une seconde. Pas au bout de `pres_de` : un texte court peut occuper toute la largeur d'une carte.
+/// Petit « Copié » à droite de ce qu'on vient de copier, pendant une seconde. Il peut recouvrir ce qui suit.
 fn copier(ui: &egui::Ui, pres_de: egui::Rect, valeur: &str) {
     ui.ctx().copy_text(valeur.into());
-    let pres_de = ui.input(|i| i.pointer.interact_pos()).filter(|p| pres_de.contains(*p)).map_or(pres_de, |p| egui::Rect::from_x_y_ranges(p.x - 6.0..=p.x + 12.0, pres_de.y_range()));
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("copie"), (pres_de, Instant::now())));
 }
 
@@ -270,17 +289,31 @@ fn montrer_copie(ctx: &egui::Context) {
     let g = p.layout_no_wrap(tr("Copié", "Copied").into(), egui::FontId::proportional(12.0), vert());
     let taille = g.size() + egui::vec2(12.0, 6.0);
     // À droite, ou à gauche s'il n'y a pas la place.
-    let droite = r.right() + 6.0 + taille.x < ctx.content_rect().right();
-    let coin = egui::pos2(if droite { r.right() + 6.0 } else { r.left() - 6.0 - taille.x }, r.center().y - taille.y / 2.0);
-    p.rect_filled(egui::Rect::from_min_size(coin, taille), 4, fond_bulle());
+    const ECART: f32 = 10.0;
+    let droite = r.right() + ECART + taille.x < ctx.content_rect().right();
+    let coin = egui::pos2(if droite { r.right() + ECART } else { r.left() - ECART - taille.x }, r.center().y - taille.y / 2.0);
+    let bord = egui::Stroke::new(1.0_f32, voile(90));
+    p.rect(egui::Rect::from_min_size(coin, taille), 4, fond_bulle(), bord, egui::StrokeKind::Inside);
+    // Une pointe vers le texte copié.
+    let (x, sens) = if droite { (coin.x, -1.0) } else { (coin.x + taille.x, 1.0) };
+    let mut pointe = vec![egui::pos2(x - 1.5 * sens, r.center().y - 6.0), egui::pos2(x + 6.0 * sens, r.center().y), egui::pos2(x - 1.5 * sens, r.center().y + 6.0)];
+    let trait_ = [egui::pos2(x - 0.5 * sens, r.center().y - 5.5), pointe[1], egui::pos2(x - 0.5 * sens, r.center().y + 5.5)];
+    if droite { pointe.reverse(); }
+    p.add(egui::Shape::convex_polygon(pointe, fond_bulle(), egui::Stroke::NONE));
+    p.add(egui::Shape::line(trait_.to_vec(), bord));
     p.galley(coin + egui::vec2(6.0, 3.0), g, vert());
 }
 
 /// Texte entier au survol, copié d'un clic.
 fn copiable(ui: &mut egui::Ui, t: impl Into<RichText>, valeur: &str) {
     if valeur.is_empty() { return; }
-    let l = ui.add(egui::Label::new(t.into()).selectable(false).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if l.clicked() { copier(ui, l.rect, valeur); }
+    let t: RichText = t.into();
+    let l = ui.add(egui::Label::new(t.clone()).selectable(false).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if l.clicked() {
+        // Un texte court peut occuper toute la largeur d'une carte : on s'arrête là où il finit vraiment.
+        let large = egui::WidgetText::from(t).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
+        copier(ui, l.rect.with_max_x(l.rect.right().min(l.rect.left() + large)), valeur);
+    }
     l.on_hover_text(f!("{valeur}\nCliquer pour copier" => "{valeur}\nClick to copy"));
 }
 
@@ -307,6 +340,11 @@ fn page_web(ip: std::net::Ipv4Addr) -> Option<String> {
 
 fn il_y_a(s: u64) -> String {
     match s { 0..=59 => f!("il y a {s} s" => "{s} s ago"), 60..=3599 => f!("il y a {} min" => "{} min ago", s / 60), 3600..=86399 => f!("il y a {} h" => "{} h ago", s / 3600), _ => f!("il y a {} j" => "{} d ago", s / 86400) }
+}
+
+/// Lecture coupée en route : la liste d'appareils vide ne veut rien dire, on garde la précédente.
+fn garder_appareils(e: &mut Etat, avant: Option<&Etat>) {
+    if let Some(a) = avant.filter(|a| e.clients.is_empty() && !e.avertissements.is_empty() && !a.clients.is_empty()) { e.clients = a.clients.clone(); }
 }
 
 /// Fil d'un appareil : une commande passe toujours avant l'étape de lecture suivante.
@@ -385,7 +423,7 @@ fn travailler(mut r: Box<dyn Routeur>, rx: Receiver<Cmd>, tx: Sender<Evt>, mut c
                     }
                     Ok(()) => {
                         n += 1;
-                        if n == r.etapes() { courant = Some(e.clone()); Evt::Etat(Ok(e)) }
+                        if n == r.etapes() { garder_appareils(&mut e, courant.as_ref()); courant = Some(e.clone()); Evt::Etat(Ok(e)) }
                         else { lecture = Some((n, e.clone())); Evt::Partiel(e) }
                     }
                 }
@@ -619,6 +657,8 @@ struct App {
     /// Textes tapés dans les réglages simples : (routeur, réglage).
     saisies: HashMap<(String, String), String>,
     /// Port de switch en cours de modification : routeur, avant, après, VLAN tapé.
+    /// Ce que Windows sait du réseau : routeur de sortie, IP → MAC. Relu toutes les 10 s.
+    sortie: (Option<Instant>, Option<String>, HashMap<String, String>),
     port_modifie: Option<(String, ReglagePort, ReglagePort, String)>,
     dmz: String,
     reserve: (String, String),
@@ -656,6 +696,7 @@ impl App {
             ouverture: Ouverture::default(),
             saisies: HashMap::new(),
             port_modifie: None,
+            sortie: Default::default(),
             analyses, nmap: nmap::trouver().is_some(), cible: String::new(), complet: false, vue: String::new() };
         maj::ranger();
         // Version de test : ouvre la page Analyse et lance une analyse.
@@ -696,14 +737,32 @@ impl App {
     /// La box qui connaît les noms et les adresses : celle affichée, sinon une box, sinon un routeur principal, sinon celui qui en sait le plus. Aucune marque n'est obligatoire.
     fn boite_n(&self) -> Option<usize> {
         let gere = |f: &Fiche| f.capacites().clients;
-        self.choisi().filter(|i| gere(&self.fiches[*i])).or_else(|| self.fiches.iter().position(|f| gere(f) && est_box(&f.c.genre))).or_else(|| self.fiches.iter().position(gere))
+        self.choisi().filter(|i| gere(&self.fiches[*i])).or_else(|| self.sortie_n().filter(|i| gere(&self.fiches[*i]))).or_else(|| self.fiches.iter().position(|f| gere(f) && est_box(&f.c.genre))).or_else(|| self.fiches.iter().position(gere))
             .or_else(|| self.fiches.iter().position(|f| est_box(&f.c.genre))).or_else(|| self.fiches.iter().position(|f| f.capacites().local)).or_else(|| (!self.fiches.is_empty()).then_some(0))
+    }
+    /// Adresse du routeur qui mène vraiment à Internet : celui par où sort ce PC, sinon (VPN) celui que désignent les routeurs ajoutés.
+    fn sortie_ip(&self) -> Option<String> { sortie(self.sortie.1.as_deref(), &self.fiches.iter().map(|f| (&f.c, f.etat.as_ref())).collect::<Vec<_>>()) }
+    fn sortie_n(&self) -> Option<usize> { let ip = self.sortie_ip()?; self.fiches.iter().position(|f| f.c.ip == ip) }
+
+    /// La vraie box Internet, si elle est dans l'app. Un PC qui sort par un autre appareil n'empêche pas de reconnaître une box du même réseau.
+    fn internet_n(&self) -> Option<usize> {
+        let ip = self.sortie_ip();
+        self.sortie_n().or_else(|| (0..self.fiches.len()).filter(|i| { let f = &self.fiches[*i]; (est_box(&f.c.genre) || f.capacites().clients) && ip.as_ref().is_none_or(|ip| ip_voisine(&f.c.ip, ip)) }).min_by_key(|i| !est_box(&self.fiches[*i].c.genre)))
     }
     fn boite(&self) -> Option<&Fiche> { self.boite_n().map(|i| &self.fiches[i]) }
     fn boite_ip(&self) -> String { self.boite().map(|f| f.c.ip.clone()).unwrap_or_default() }
     fn boite_libre(&self) -> bool { self.boite().is_some_and(Fiche::libre) }
     fn sur_principal(&self) -> bool { self.fiches.get(self.courant()).is_some_and(|f| f.capacites().clients) }
     fn clients(&self) -> impl Iterator<Item = &Client> { self.boite().and_then(|f| f.etat.as_ref()).into_iter().flat_map(|e| &e.clients) }
+
+    /// (en Wi-Fi, total) des appareils actifs vus par au moins un routeur.
+    fn vus_partout(&self) -> (usize, usize) {
+        let mut l: HashMap<&str, bool> = HashMap::new();
+        for c in self.fiches.iter().filter_map(|f| f.etat.as_ref()).flat_map(|e| &e.clients).filter(|c| c.actif && !c.mac.is_empty()) { *l.entry(&c.mac).or_default() |= c.lien.starts_with("Wi-Fi"); }
+        // Les routeurs eux-mêmes ne comptent pas.
+        for m in self.fiches.iter().map(|f| &f.c.ip).chain(&self.sortie_ip()).filter_map(|ip| self.sortie.2.get(ip)) { l.remove(m.as_str()); }
+        (l.values().filter(|x| **x).count(), l.len())
+    }
 
     /// Appareils vus par ce routeur. Un nom ou une adresse qu'il ne connaît pas vient de la box.
     fn clients_de(&self, i: usize) -> Vec<Client> {
@@ -807,8 +866,11 @@ impl App {
         }
         let mut vers = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // Sans box ni routeur principal parmi les routeurs ajoutés, rien ne sait remplir ces tuiles.
-            if let Some(f) = self.boite().filter(|f| f.capacites().clients || est_box(&f.c.genre)) {
+            // La vraie box d'abord ; sans elle, ce que les autres routeurs savent.
+            if let Some(f) = self.internet_n().or_else(|| self.boite_n()).map(|i| &self.fiches[i]) {
+                let sait = f.capacites().clients || est_box(&f.c.genre) || f.c.genre == "upnp";
+                let sortie = self.sortie_ip().filter(|_| !sait);
+                let ajouter = tr("Ajouter la box", "Add the main router");
                 let id = f.c.id.clone();
                 let vide = Etat::default();
                 let e = f.etat.as_ref().unwrap_or(&vide);
@@ -825,16 +887,33 @@ impl App {
                 ui.columns(3, |col| {
                     let etat = info("Internet");
                     let etat_lu = champ(etat);
-                    tuile(&mut col[0], ic::MONDE, "Internet", if !etat.is_empty() { &etat_lu } else if f.lu.is_some() { tr("Inconnu", "Unknown") } else { tr("Lecture…", "Reading…") }, if etat == "Connecté" { vert() } else if etat.is_empty() { encre(160) } else { rouge() }, &mut |ui| {
+                    if !sait { tuile(&mut col[0], ic::MONDE, "Internet", tr("Par la box", "Through the main router"), encre(255), &mut |ui| {
+                        if let Some(ip) = &sortie { copiable(ui, ip, ip); }
+                        if ui.link(ajouter).clicked() { vers = Some(Page::Decouverte); }
+                    }); } else { tuile(&mut col[0], ic::MONDE, &format!("Internet  ·  {}", f.c.nom), if !etat.is_empty() { &etat_lu } else if f.lu.is_some() { tr("Inconnu", "Unknown") } else { tr("Lecture…", "Reading…") }, if etat == "Connecté" { vert() } else if etat.is_empty() { encre(160) } else { rouge() }, &mut |ui| {
                         copiable(ui, info("Adresse IPv4"), info("Adresse IPv4"));
                         copiable(ui, RichText::new(info("Adresse IPv6")).small().weak(), info("Adresse IPv6"));
-                    });
+                    }); }
+                    if !f.capacites().clients {
+                        // Aucun routeur ne connaît tout le monde : on additionne ce que chacun voit, sans compter deux fois.
+                        let (sans_fil, total) = self.vus_partout();
+                        let lu = self.fiches.iter().any(|f| f.lu.is_some() || f.ancien);
+                        tuile(&mut col[1], ic::APPAREILS, tr("Appareils", "Devices"), &if !lu { tr("Lecture…", "Reading…").into() } else if total == 0 { tr("Inconnu", "Unknown").into() } else { f!("{} vus" => "{} seen", total) }, encre(255), &mut |ui| {
+                            ui.label(f!("{sans_fil} en Wi-Fi, {} autres, par tes routeurs" => "{sans_fil} on Wi-Fi, {} others, through your routers", total - sans_fil));
+                            if ui.link(tr("Voir la carte", "See the map")).clicked() { vers = Some(Page::Carte); }
+                        });
+                    } else {
                     let sans_fil = actifs.iter().filter(|c| c.lien.starts_with("Wi-Fi")).count();
                     let t = if e.clients.is_empty() && f.lu.is_none() { tr("Lecture…", "Reading…").into() } else { f!("{} connectés" => "{} connected", actifs.len()) };
                     tuile(&mut col[1], ic::APPAREILS, tr("Appareils", "Devices"), &t, encre(255), &mut |ui| {
                         ui.label(f!("{sans_fil} en Wi-Fi sur la box, {} autres" => "{sans_fil} on the router's Wi-Fi, {} others", actifs.len() - sans_fil));
                         if ui.link(tr("Voir la liste", "See the list")).clicked() { vers = Some(Page::Routeur(id.clone(), Onglet::Appareils)); }
                     });
+                    }
+                    if !sait { tuile(&mut col[2], ic::BOUCLIER, tr("Pare-feu", "Firewall"), tr("Sur la box", "On the main router"), encre(255), &mut |ui| {
+                        ui.label(tr("Les ports s'ouvrent aussi sur la box.", "Ports are opened there too."));
+                        if ui.link(ajouter).clicked() { vers = Some(Page::Decouverte); }
+                    }); return; }
                     let niveau = e.parefeu.as_ref().map_or(if f.lu.is_some() { tr("Inconnu", "Unknown") } else { tr("Lecture…", "Reading…") }, |p| match p.niveau4.as_str() { "Low" => tr("Faible", "Low"), "Medium" => tr("Moyen", "Medium"), "High" => tr("Élevé", "High"), "" => tr("Actif", "On"), _ => tr("Personnalisé", "Custom") });
                     tuile(&mut col[2], ic::BOUCLIER, tr("Pare-feu", "Firewall"), niveau, if e.parefeu.as_ref().is_some_and(|p| p.niveau4 == "Low") { orange() } else { encre(255) }, &mut |ui| {
                         ui.label(match e.regles.iter().filter(|r| r.active).count() { 1 => tr("1 port ouvert depuis Internet", "1 port open from the Internet").into(), n => f!("{n} ports ouverts depuis Internet" => "{n} ports open from the Internet") });
@@ -1683,18 +1762,28 @@ impl App {
                 std::iter::once(i).chain((0..self.fiches.len()).filter(|j| *j != i && self.fiches[*j].capacites().local && (boite || !est_box(&self.fiches[*j].c.genre)))).collect()
             }
             Some(i) => vec![i],
-            // La box d'abord. Un accès UPnP ne voit aucun appareil.
-            None => { let b = self.courant(); std::iter::once(b).chain((0..self.fiches.len()).filter(|i| *i != b && self.fiches[*i].capacites().local)).filter(|i| !self.reglages.carte_sans.contains(&self.fiches[*i].c.id)).collect() }
+            // La vraie box d'abord, même masquée : ce qu'elle sait place les autres. Un accès UPnP ne voit aucun appareil.
+            None => { let b = self.internet_n(); b.into_iter().chain((0..self.fiches.len()).filter(|i| Some(*i) != b && self.fiches[*i].capacites().local && !self.reglages.carte_sans.contains(&self.fiches[*i].c.id))).collect() }
         };
-        if ordre.is_empty() { ui.label(tr("Aucun routeur affiché : coche-en un dans le menu à droite.", "No router shown: tick one in the menu on the right.")); return; }
-        let listes: Vec<carte::Source> = ordre.iter().map(|i| {
+        let masquee = seul.is_none() && ordre.first().is_some_and(|i| self.reglages.carte_sans.contains(&self.fiches[*i].c.id));
+        if ordre.len() <= masquee as usize { ui.label(tr("Aucun routeur affiché : coche-en un dans le menu à droite.", "No router shown: tick one in the menu on the right.")); return; }
+        // Box pas ajoutée : elle est quand même dessinée, d'après son adresse. Personne ne prend sa place.
+        let absente = seul.is_none() && self.internet_n().is_none();
+        let sortie = self.sortie_ip().filter(|ip| ordre.iter().any(|i| ip_voisine(&self.fiches[*i].c.ip, ip)));
+        let ip_absente = sortie.clone().unwrap_or_else(|| self.fiches[ordre[0]].c.ip.clone());
+        let noms: HashMap<&String, &String> = self.sortie.2.iter().map(|(ip, mac)| (mac, ip)).collect();
+        let listes: Vec<carte::Source> = absente.then(|| carte::Source { id: "", genre: "", nom: if sortie.is_some() { tr("Box Internet", "Main router") } else { "" }, ip: &ip_absente, couleur: encre(160), clients: vec![] }).into_iter().chain(ordre.iter().map(|i| {
             let f = &self.fiches[*i];
-            carte::Source { id: &f.c.id, genre: &f.c.genre, nom: &f.c.nom, ip: &f.c.ip, couleur: f.situation().0, clients: self.clients_de(*i) }
-        }).collect();
+            carte::Source { id: &f.c.id, genre: &f.c.genre, nom: &f.c.nom, ip: &f.c.ip, couleur: f.situation().0, clients: self.clients_de(*i).into_iter().map(|mut c| { if c.ip.is_empty() { if let Some(ip) = noms.get(&c.mac) { c.ip = ip.to_string(); } } c }).collect() }
+        })).collect();
         // Un répéteur vu par la box, sauf s'il a déjà été ajouté comme routeur.
-        let repeteurs: Vec<(Client, Vec<Client>)> = listes.iter().flat_map(|s| carte::repeteurs(&s.clients)).filter(|r| !self.fiches.iter().any(|f| f.c.ip == r.0.ip)).collect();
+        let repeteurs: Vec<(Client, Vec<Client>)> = listes.iter().skip(masquee as usize).flat_map(|s| carte::repeteurs(&s.clients)).filter(|r| !self.fiches.iter().any(|f| f.c.ip == r.0.ip)).collect();
         let listes: Vec<carte::Source> = listes.into_iter().chain(repeteurs.iter().map(|(r, l)| carte::Source { id: &r.mac, genre: carte::REPETEUR, nom: &r.nom, ip: &r.ip, couleur: vert(), clients: l.clone() })).collect();
-        let mut noeuds = carte::organiser(&listes, self.hors_ligne);
+        let vrai = seul.is_none_or(|i| self.internet_n() == Some(i));
+        let savoir = carte::Contexte { mac_box: self.sortie.2.get(listes[0].ip).filter(|_| vrai).cloned(), adresses: self.sortie.2.clone() };
+        let mut noeuds = carte::organiser(&listes, &savoir, self.hors_ligne);
+        if masquee || absente && sortie.is_none() { noeuds = carte::sans_racine(noeuds); }
+        else if absente { noeuds[0].note = tr("pas ajoutée dans l'app", "not added to the app").into(); }
         if seul.is_some() { noeuds = carte::replier(noeuds); }
         let q = self.filtre.trim().to_lowercase();
         let clic = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| carte::dessiner(ui, &noeuds, &q)).inner;
@@ -1702,6 +1791,7 @@ impl App {
             Some(carte::Clic::Appareil(c)) => { let ip = c.ip.clone(); self.detail = Some((*c, ip)); }
             // Un répéteur n'a pas de page à lui : sa fiche d'appareil.
             Some(carte::Clic::Routeur(id)) if repeteurs.iter().any(|r| r.0.mac == id) => if let Some(c) = repeteurs.iter().find(|r| r.0.mac == id).map(|r| r.0.clone()) { let ip = c.ip.clone(); self.detail = Some((c, ip)); },
+            Some(carte::Clic::Routeur(id)) if id.is_empty() => self.aller(Page::Decouverte),
             // Depuis la carte d'un routeur, on passe à la carte de l'autre.
             Some(carte::Clic::Routeur(id)) => if seul.is_none() { self.aller(Page::Routeur(id, Onglet::Resume)) } else if self.choisi().is_some_and(|i| self.fiches[i].c.id != id) { self.aller(Page::Routeur(id, Onglet::Appareils)) },
             _ => {}
@@ -2082,6 +2172,9 @@ impl eframe::App for App {
             match r { Some(url) => ctx.open_url(egui::OpenUrl::new_tab(url)), None => self.sans_page = Some(ip) }
         }
         self.historique(ctx);
+        if self.sortie.0.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+            self.sortie = (Some(Instant::now()), reseau::passerelle().map(|a| a.to_string()), reseau::voisins().into_iter().map(|(a, m)| (a.to_string(), m)).collect());
+        }
 
         // Version de test : fait défiler les pages pour les captures d'écran.
         #[cfg(debug_assertions)]
@@ -2352,6 +2445,33 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appareils_gardes_si_la_lecture_rate() {
+        let avant = Etat { clients: vec![Client { mac: "A".into(), ..Default::default() }], ..Default::default() };
+        let (mut rate, mut vide) = (Etat { avertissements: vec!["injoignable".into()], ..Default::default() }, Etat::default());
+        garder_appareils(&mut rate, Some(&avant));
+        garder_appareils(&mut vide, Some(&avant));
+        assert_eq!((rate.clients.len(), vide.clients.len()), (1, 0));
+    }
+
+    #[test]
+    fn la_vraie_box() {
+        let c = |genre: &str, ip: &str| Config { id: ip.into(), genre: genre.into(), nom: ip.into(), ip: ip.into(), utilisateur: String::new() };
+        let e = |infos: &[(&str, &str)], plus: &[(&str, &str)]| { let l = |x: &[(&str, &str)]| x.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(); Etat { infos: l(infos), plus: l(plus), ..Default::default() } };
+        let (borne, sw) = (c("openwrt", "192.168.1.2"), c("switch", "192.168.1.10"));
+        let eb = e(&[], &[("lan, passerelle", "192.168.1.1")]);
+        let l = [(&borne, Some(&eb)), (&sw, None)];
+        // Box pas ajoutée : la route du PC la désigne. Sous VPN, c'est la passerelle des bornes.
+        assert_eq!(sortie(Some("192.168.1.1"), &l).as_deref(), Some("192.168.1.1"));
+        assert_eq!(sortie(Some("10.8.0.1"), &l).as_deref(), Some("192.168.1.1"));
+        assert_eq!(sortie(Some("10.8.0.1"), &l[1..]), None);
+        // Routeur derrière une box : c'est la box qui mène dehors. Adresse publique : on s'arrête là.
+        let (r, b) = (c("openwrt", "192.168.1.1"), c("livebox", "192.168.0.1"));
+        let (er, eb) = (e(&[("Adresse IPv4", "192.168.0.20")], &[]), e(&[("Adresse IPv4", "203.0.113.7"), ("Passerelle Internet", "203.0.113.1")], &[]));
+        assert_eq!(sortie(Some("192.168.1.1"), &[(&r, Some(&er)), (&b, Some(&eb))]).as_deref(), Some("192.168.0.1"));
+        assert_eq!(sortie(Some("192.168.0.1"), &[(&r, Some(&er)), (&b, Some(&eb))]).as_deref(), Some("192.168.0.1"));
+    }
 
     /// Faux routeur à 3 étapes : le pare-feu est lu à la première, les appareils à la dernière.
     struct Faux { ping: bool, journal: Sender<String> }

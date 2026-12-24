@@ -3,7 +3,10 @@
 ## Non publié
 
 - Switchs 3Com : avec le compte du switch, l'application allume ou éteint un port, change son nom, sa vitesse et son VLAN, et redémarre le switch. Elle essaie SSH, puis Telnet. Le port par lequel passe le PC est protégé.
-- Corrigé : la bulle « Copié » s'affiche à côté du curseur, et non plus au bout de la carte.
+- Accueil : les trois cartes du haut suivent la vraie box Internet, reconnue par la route de sortie du PC. Sans elle, elles montrent ce que savent les autres routeurs.
+- Corrigé : une lecture coupée en route n'efface plus la liste des appareils déjà connus.
+- Corrigé : cartographie sans la box. Un autre routeur ne prend plus sa place : chacun reste sur sa branche, d'après la box, les switchs et les adresses connues du PC. Une box pas ajoutée est quand même dessinée.
+- Corrigé : la bulle « Copié » s'affiche à droite du texte copié, avec une pointe vers lui, et non plus au bout de la carte.
 - Corrigé : au lancement, le fond Mica ou Mica Alt restait parfois une couleur unie.
 
 ## 0.7.0
