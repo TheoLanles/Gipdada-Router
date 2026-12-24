@@ -297,6 +297,81 @@ impl Livebox {
             Ok(p) => e.parefeu = Some(p),
             Err(x) => e.avertissements.push(x),
         }
+        // Absentes de certains modèles : ce n'est pas une erreur.
+        e.filtres = self.filtres().ok();
+    }
+
+    /// Règles d'une chaîne, telles que la box les écrit.
+    fn chaine(&mut self, chaine: &str) -> Res<Vec<Value>> {
+        let v = self.appel("Firewall", "getCustomRule", json!({"chain": chaine}))?;
+        match &v["status"] { Value::Object(o) => Ok(o.values().cloned().collect()), Value::Array(l) => Ok(l.clone()), _ => Err(tr("Règles du pare-feu illisibles", "Unreadable firewall rules").into()) }
+    }
+
+    fn filtres(&mut self) -> Res<Vec<Filtre>> {
+        let mut l: Vec<Filtre> = self.chaine(CHAINE4)?.iter().filter_map(|r| filtre(CHAINE4, r)).collect();
+        for (c, _) in CHAINES6 {
+            // Un modèle sans IPv6 garde ses règles IPv4.
+            for f in self.chaine(c).unwrap_or_default().iter().filter_map(|r| filtre(c, r)) {
+                if !(f.sens.is_empty() && l.iter().any(|x| x.ip == 6 && x.sens.is_empty() && x.nom == f.nom)) { l.push(f); }
+            }
+        }
+        Ok(l)
+    }
+
+    /// Une même règle affichée peut en être deux pour la box : (chaîne, règle).
+    fn moities(&mut self, f: &Filtre) -> Res<Vec<(&'static str, Value)>> {
+        let mut l = vec![];
+        for c in if f.ip == 6 { &["Custom_V6In", "Custom_V6Out"][..] } else { &[CHAINE4][..] } {
+            l.extend(self.chaine(c)?.into_iter().filter(|r| filtre(c, r).is_some_and(|x| x.nom == f.nom && x.sens == f.sens)).map(|r| (*c, r)));
+        }
+        if l.is_empty() { Err(tr("Cette règle n'existe plus", "This rule no longer exists").into()) } else { Ok(l) }
+    }
+
+    /// Les règles ne prennent effet qu'une fois validées.
+    fn valider(&mut self) -> Res<()> { self.appel("Firewall", "commit", json!({})).map(|_| ()) }
+
+    fn ajouter_filtre(&mut self, f: &Filtre) -> Res<()> {
+        let f = f.propre();
+        if let Some(x) = f.verifier(&self.filtres()?) { return Err(x.into()); }
+        if f.ip == 0 || f.proto.is_empty() { return Err(tr("La Livebox veut une version d'IP et un protocole", "The Livebox needs an IP version and a protocol").into()); }
+        let proto = f.proto.split(',').map(|p| PROTOCOLES.iter().find(|x| x.1 == p).map(|x| x.0)).collect::<Option<Vec<_>>>().ok_or(tr("Protocole inconnu", "Unknown protocol"))?.join(",");
+        // En IPv4 la box veut toujours un masque ; en IPv6, vide veut dire toutes les adresses.
+        let adresse = |a: &str| match (a.is_empty(), f.ip) { (true, 6) => String::new(), (true, _) => "0.0.0.0/0".into(), _ if a.contains('/') => a.into(), (_, 6) => format!("{a}/128"), _ => format!("{a}/32") };
+        let regle = |chaine: &str, id: String| json!({"id": id, "description": f.nom, "chain": chaine, "enable": true, "persistent": true, "ipversion": f.ip, "protocol": proto, "action": if f.autorise { "Accept" } else { "Drop" },
+            "sourcePrefix": adresse(&f.source), "sourcePort": f.port_source, "destinationPrefix": adresse(&f.dest), "destinationPort": f.port_dest});
+        if f.ip == 6 {
+            let id = |fin: &str| format!("IPV6_{}{fin}", f.nom);
+            self.appel("Firewall", "setCustomRule", regle(CHAINES6[0].0, id(CHAINES6[0].1)))?;
+            if let Err(x) = self.appel("Firewall", "setCustomRule", regle(CHAINES6[1].0, id(CHAINES6[1].1))) {
+                // Une moitié de règle ne sert à rien.
+                let _ = self.appel("Firewall", "deleteCustomRule", json!({"id": id(CHAINES6[0].1), "chain": CHAINES6[0].0}));
+                let _ = self.valider();
+                return Err(x);
+            }
+        } else { self.appel("Firewall", "setCustomRule", regle(CHAINE4, f.nom.clone()))?; }
+        self.valider()?;
+        let pareil = |x: &Filtre| x.nom == f.nom && x.ip == f.ip && x.active && x.autorise == f.autorise && x.port_dest == f.port_dest;
+        if !self.filtres()?.iter().any(pareil) { return Err(tr("La Livebox n'a pas créé la règle", "The Livebox did not create the rule").into()); }
+        Ok(())
+    }
+
+    fn supprimer_filtre(&mut self, f: &Filtre) -> Res<()> {
+        for (c, r) in self.moities(f)? { self.appel("Firewall", "deleteCustomRule", json!({"id": r["Id"], "chain": c}))?; }
+        self.valider()?;
+        if self.moities(f).is_ok() { return Err(tr("La Livebox n'a pas supprimé la règle", "The Livebox did not delete the rule").into()); }
+        Ok(())
+    }
+
+    fn activer_filtre(&mut self, f: &Filtre, on: bool) -> Res<()> {
+        // Même identifiant : la box remplace la règle, le reste est renvoyé tel quel.
+        for (c, r) in self.moities(f)? {
+            let description = [&r["Description"], &r["Id"]].into_iter().map(txt).find(|d| !d.is_empty());
+            self.appel("Firewall", "setCustomRule", json!({"id": r["Id"], "description": description, "chain": c, "enable": on, "persistent": true, "ipversion": f.ip, "protocol": r["Protocol"], "action": r["Target"],
+                "sourcePrefix": txt(&r["SourcePrefix"]), "sourcePort": txt(&r["SourcePort"]), "destinationPrefix": txt(&r["DestinationPrefix"]), "destinationPort": txt(&r["DestinationPort"])}))?;
+        }
+        self.valider()?;
+        if self.moities(f)?.iter().any(|(_, r)| (r["Enable"] == true) != on) { return Err(tr("La Livebox n'a pas pris en compte le changement", "The Livebox did not apply the change").into()); }
+        Ok(())
     }
 
     fn lire_dhcp(&mut self, e: &mut Etat) {
@@ -436,6 +511,26 @@ fn a_ecrire(r: &Value) -> Value {
 }
 
 fn protocole(n: &str) -> String { n.replace("17", "UDP").replace('6', "TCP") }
+
+const PROTOCOLES: [(&str, &str); 6] = [("6", "TCP"), ("17", "UDP"), ("1", "ICMP"), ("47", "GRE"), ("50", "ESP"), ("51", "AH")];
+
+/// Chaînes des règles personnalisées. En IPv6, la box écrit chaque règle deux fois : une par sens.
+const CHAINE4: &str = "Custom";
+const CHAINES6: [(&str, &str); 2] = [("Custom_V6In", "_IN"), ("Custom_V6Out", "_OUT")];
+
+/// Nom montré pour une règle IPv6 : « IPV6_web_IN » et « IPV6_web_OUT » sont la même règle.
+fn nom_filtre(id: &str) -> &str { id.strip_prefix("IPV6_").and_then(|n| n.strip_suffix("_IN").or(n.strip_suffix("_OUT"))).unwrap_or(id) }
+
+/// None : règle interne, que la page de la box ne montre pas non plus.
+fn filtre(chaine: &str, r: &Value) -> Option<Filtre> {
+    let (id, v6) = (txt(&r["Id"]), chaine != CHAINE4);
+    if id.is_empty() || if v6 { matches!(id.as_str(), "ICMPv6" | "ESP" | "AH" | "GRE") } else { id == "ICMP" } { return None; }
+    let nom = nom_filtre(&id).to_string();
+    let adresse = |k: &str| { let a = txt(&r[k]); if a == "0.0.0.0/0" || a == "::/0" { String::new() } else { a.strip_suffix(if v6 { "/128" } else { "/32" }).unwrap_or(&a).into() } };
+    let proto = txt(&r["Protocol"]).split(',').filter(|p| !p.is_empty()).map(|p| PROTOCOLES.iter().find(|x| x.0 == p).map_or(p, |x| x.1)).collect::<Vec<_>>().join(",");
+    Some(Filtre { sens: if nom == id && v6 { if chaine == CHAINES6[0].0 { "entree" } else { "sortie" } } else { "" }.into(), nom, active: r["Enable"] == true, autorise: r["Target"] == "Accept", ip: if v6 { 6 } else { 4 }, proto,
+        source: adresse("SourcePrefix"), port_source: txt(&r["SourcePort"]), dest: adresse("DestinationPrefix"), port_dest: txt(&r["DestinationPort"]), id })
+}
 
 fn ouverture(r: &Value) -> Ouverture {
     let o = txt(&r["Origin"]);
@@ -744,6 +839,7 @@ impl Routeur for Livebox {
             Action::MettreAJour(_) => {}
             Action::RegleActive(..) | Action::SupprimerRegle(_) | Action::AjouterRegle(_) | Action::ModifierRegle(..) | Action::AjouterOuverture(_) | Action::SupprimerOuverture(_) => self.lire_regles(e),
             Action::Parefeu(..) | Action::Ping(..) | Action::Upnp(_) | Action::Dmz(_) => self.lire_parefeu(e),
+            Action::AjouterFiltre(_) | Action::SupprimerFiltre(_) | Action::FiltreActif(..) => match self.filtres() { Ok(l) => e.filtres = Some(l), Err(x) => e.avertissements.push(x) },
             Action::Reserver(..) | Action::Liberer(_) | Action::Plage(..) => self.lire_dhcp(e),
             Action::DynDns(_) | Action::AjouterDns(_) | Action::SupprimerDns(_) | Action::Sauvegarder => self.lire_systeme(e),
             Action::Oublier(mac) => e.clients.retain(|c| c.mac != *mac),
@@ -793,6 +889,9 @@ impl Routeur for Livebox {
                 let v = self.appel("Firewall", "getPinhole", json!({}))?;
                 if !v["status"].as_object().is_some_and(|l| l.values().any(|r| ouverture(r).nom == o.nom.trim())) { return Err(tr("La Livebox n'a pas créé l'ouverture", "The Livebox did not create the opening").into()); }
             }
+            Action::AjouterFiltre(f) => self.ajouter_filtre(f)?,
+            Action::SupprimerFiltre(f) => self.supprimer_filtre(f)?,
+            Action::FiltreActif(f, on) => self.activer_filtre(f, *on)?,
             Action::SupprimerOuverture(o) => { self.appel("Firewall", "deletePinhole", json!({"id": o.id, "origin": o.origine}))?; }
             Action::Wifi(on) => {
                 self.appel("PowerManagement", "setProfiles", json!({"profiles": [{"profile": "WiFi", "enable": on}]}))?;
@@ -995,6 +1094,56 @@ mod tests {
         drop(v);
         assert!(l.appel("LEDs", "get", json!({})).is_err());
     }
+    /// Fausse Livebox : règles du pare-feu en IPv4 et en IPv6, où chacune est écrite deux fois.
+    #[test]
+    fn regles_du_parefeu() {
+        use std::sync::{Arc, Mutex};
+        let regle = |id: &str, proto: &str, port: &str| json!({"Id": id, "Enable": true, "Protocol": proto, "IPVersion": 4, "Target": "Accept", "SourcePrefix": "0.0.0.0/0", "SourcePort": "", "DestinationPrefix": "0.0.0.0/0", "DestinationPort": port});
+        let etat = Arc::new(Mutex::new(json!({"Custom": {"ICMP": regle("ICMP", "1", ""), "DNS": regle("DNS", "6,17", "53")}, "Custom_V6In": {"ICMPv6": regle("ICMPv6", "58", "")}, "Custom_V6Out": {"HTTP": regle("HTTP", "6", "80")}, "commit": 0})));
+        let l2 = etat.clone();
+        let port = crate::modele::essais::serveur(move |_, _, corps| {
+            let c: Value = serde_json::from_str(corps).unwrap();
+            let (p, mut l) = (&c["parameters"], l2.lock().unwrap());
+            let (chaine, id) = (txt(&p["chain"]), txt(&p["id"]));
+            (200, match c["method"].as_str().unwrap() {
+                "createContext" => json!({"data": {"contextID": "x"}}),
+                "getCustomRule" => json!({"status": l[&chaine]}),
+                "deleteCustomRule" => { l[&chaine].as_object_mut().unwrap().remove(&id); json!({"status": true}) }
+                "setCustomRule" if chaine == "Custom_V6Out" && p["destinationPort"] == "666" => json!({"status": null, "errors": [{"error": 1, "description": "refus", "info": ""}]}),
+                "setCustomRule" => { l[&chaine][&id] = json!({"Id": id, "Enable": p["enable"], "Protocol": p["protocol"], "IPVersion": p["ipversion"], "Target": p["action"], "SourcePrefix": p["sourcePrefix"], "SourcePort": p["sourcePort"], "DestinationPrefix": p["destinationPrefix"], "DestinationPort": p["destinationPort"]}); json!({"status": true}) }
+                "commit" => { l["commit"] = json!(l["commit"].as_i64().unwrap() + 1); json!({"status": true}) }
+                _ => json!({"error": 196618, "description": "absent", "info": "x"}),
+            }.to_string())
+        });
+        let mut l = Livebox::new("x");
+        l.url = format!("http://127.0.0.1:{port}/ws");
+        l.connecter("x").unwrap();
+        let noms = |l: &[Filtre]| l.iter().map(|f| format!("{} {} {} {}", f.nom, f.ip, f.proto, f.sens)).collect::<Vec<_>>();
+        assert_eq!(noms(&l.filtres().unwrap()), ["DNS 4 TCP,UDP ", "HTTP 6 TCP sortie"]);
+        let v4 = Filtre { nom: "camera".into(), ip: 4, proto: "TCP".into(), source: "192.168.1.30".into(), port_dest: "443".into(), ..Default::default() };
+        let v6 = Filtre { nom: "web".into(), ip: 6, autorise: true, proto: "TCP,UDP".into(), dest: "2001:db8::5".into(), port_dest: "8080-8090".into(), ..Default::default() };
+        l.agir(&Action::AjouterFiltre(v4.clone())).unwrap();
+        l.agir(&Action::AjouterFiltre(v6.clone())).unwrap();
+        assert!(l.agir(&Action::AjouterFiltre(v4.clone())).is_err(), "nom déjà pris");
+        {
+            let e = etat.lock().unwrap();
+            assert_eq!((&e["Custom"]["camera"]["SourcePrefix"], &e["Custom"]["camera"]["DestinationPrefix"], &e["Custom"]["camera"]["Target"]), (&json!("192.168.1.30/32"), &json!("0.0.0.0/0"), &json!("Drop")));
+            assert_eq!((&e["Custom_V6In"]["IPV6_web_IN"]["DestinationPrefix"], &e["Custom_V6Out"]["IPV6_web_OUT"]["Protocol"], &e["commit"]), (&json!("2001:db8::5/128"), &json!("6,17"), &json!(2)));
+        }
+        let lus = l.filtres().unwrap();
+        assert_eq!(noms(&lus), ["DNS 4 TCP,UDP ", "camera 4 TCP ", "web 6 TCP,UDP ", "HTTP 6 TCP sortie"]);
+        let web = lus[2].clone();
+        assert_eq!((web.dest.as_str(), web.port_dest.as_str(), lus[1].source.as_str()), ("2001:db8::5", "8080-8090", "192.168.1.30"));
+        l.agir(&Action::FiltreActif(web.clone(), false)).unwrap();
+        { let e = etat.lock().unwrap(); assert!(e["Custom_V6In"]["IPV6_web_IN"]["Enable"] == false && e["Custom_V6Out"]["IPV6_web_OUT"]["Enable"] == false && e["Custom_V6In"]["IPV6_web_IN"]["DestinationPort"] == "8080-8090"); }
+        // Refusée à moitié : rien ne reste.
+        assert!(l.agir(&Action::AjouterFiltre(Filtre { nom: "refus".into(), port_dest: "666".into(), ..v6 })).is_err());
+        assert!(etat.lock().unwrap()["Custom_V6In"]["IPV6_refus_IN"].is_null());
+        l.agir(&Action::SupprimerFiltre(web.clone())).unwrap();
+        assert!(l.agir(&Action::SupprimerFiltre(web)).is_err());
+        assert_eq!(noms(&l.filtres().unwrap()), ["DNS 4 TCP,UDP ", "camera 4 TCP ", "HTTP 6 TCP sortie"]);
+    }
+
     /// Fausse Livebox qui retient ses règles : modifier, c'est supprimer puis recréer, et remettre l'ancienne si la box refuse.
     #[test]
     fn regle_modifiee_ou_remise() {

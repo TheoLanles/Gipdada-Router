@@ -211,6 +211,57 @@ impl Reglage {
 #[serde(default)]
 pub struct Ouverture { pub id: String, pub origine: String, pub nom: String, pub proto: String, pub port: String, pub ip: String, pub active: bool }
 
+/// Règle du pare-feu écrite à la main : laisse passer ou bloque ce qui correspond. Vide : peu importe.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Filtre {
+    pub id: String,
+    pub nom: String,
+    pub active: bool,
+    pub autorise: bool,
+    /// 4, 6, ou 0 pour les deux.
+    pub ip: u8,
+    /// « TCP », « UDP », « TCP,UDP », « ICMP »… Vide : tout.
+    pub proto: String,
+    /// « sortie » (de la maison vers Internet), « entree », « routeur » (d'Internet vers le routeur). Vide : seules les adresses comptent.
+    pub sens: String,
+    pub source: String,
+    pub port_source: String,
+    pub dest: String,
+    pub port_dest: String,
+}
+
+/// Adresse seule ou suivie de « /longueur ». Rend la version d'IP.
+fn prefixe(s: &str) -> Option<u8> {
+    let (a, n) = s.split_once('/').map_or((s, None), |(a, n)| (a, Some(n)));
+    let v6 = a.parse::<std::net::IpAddr>().ok()?.is_ipv6();
+    n.is_none_or(|n| n.parse::<u8>().is_ok_and(|n| n <= if v6 { 128 } else { 32 })).then_some(if v6 { 6 } else { 4 })
+}
+
+impl Filtre {
+    pub fn a_des_ports(&self) -> bool { matches!(self.proto.as_str(), "TCP" | "UDP" | "TCP,UDP") }
+
+    /// Sans espaces autour, et sans port quand le protocole n'en a pas.
+    pub fn propre(&self) -> Filtre {
+        let p = |s: &str| if self.a_des_ports() { s.trim().to_string() } else { String::new() };
+        Filtre { nom: self.nom.trim().into(), source: self.source.trim().into(), dest: self.dest.trim().into(), port_source: p(&self.port_source), port_dest: p(&self.port_dest), ..self.clone() }
+    }
+
+    /// Message d'erreur si la règle ne peut pas être créée.
+    pub fn verifier(&self, l: &[Filtre]) -> Option<&'static str> {
+        let f = self.propre();
+        if f.nom.is_empty() { return Some(tr("Donne un nom à la règle", "Give the rule a name")); }
+        if f.nom.len() > 40 || !f.nom.chars().all(|c| c.is_ascii_alphanumeric() || " -_".contains(c)) { return Some(tr("Nom : lettres sans accent, chiffres, espaces et tirets, 40 au plus", "Name: unaccented letters, digits, spaces and hyphens, 40 at most")); }
+        // Noms que la box ou l'app gardent pour elles.
+        if ["ICMP", "ICMPv6", "ESP", "AH", "GRE", "DMZ"].iter().any(|n| n.eq_ignore_ascii_case(&f.nom)) || ["IPV6_", "Blocage ", "Gipdada-Router", "defconf", "Allow-"].iter().any(|d| f.nom.to_lowercase().starts_with(&d.to_lowercase())) { return Some(tr("Ce nom est réservé", "This name is reserved")); }
+        if l.iter().any(|x| x.nom.eq_ignore_ascii_case(&f.nom)) { return Some(tr("Ce nom est déjà pris", "This name is already taken")); }
+        let versions: Vec<_> = [&f.source, &f.dest].into_iter().filter(|a| !a.is_empty()).map(|a| prefixe(a)).collect();
+        if versions.contains(&None) { return Some(tr("Adresse invalide (ex. 192.168.1.20 ou 192.168.1.0/24)", "Invalid address (e.g. 192.168.1.20 or 192.168.1.0/24)")); }
+        if versions.iter().any(|v| f.ip != 0 && *v != Some(f.ip)) || versions.windows(2).any(|v| v[0] != v[1]) { return Some(tr("Les adresses ne sont pas de la version d'IP choisie", "The addresses do not match the chosen IP version")); }
+        [&f.port_source, &f.port_dest].iter().any(|p| !p.is_empty() && ports(p).is_none()).then_some(tr("Port invalide (ex. 8080 ou 5000-5010)", "Invalid port (e.g. 8080 or 5000-5010)"))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NouvelleRegle { pub nom: String, pub proto: String, pub ext: String, pub int: String, pub ip: String }
 
@@ -243,6 +294,8 @@ pub struct Etat {
     pub reglages: Vec<Reglage>,
     /// None : ce routeur ne gère pas les ouvertures IPv6.
     pub ouvertures: Option<Vec<Ouverture>>,
+    /// Règles personnalisées du pare-feu. None : ce routeur n'en a pas, ou l'app ne sait pas les régler.
+    pub filtres: Option<Vec<Filtre>>,
     /// Le reste de ce que dit le routeur, montré sur demande.
     pub plus: Vec<(String, String)>,
     /// Avance de l'horloge du routeur sur celle de ce PC, en minutes.
@@ -302,6 +355,9 @@ pub enum Action {
     Regler(String, Valeur),
     /// (IPv6 ?, niveau)
     Parefeu(bool, String),
+    AjouterFiltre(Filtre),
+    SupprimerFiltre(Filtre),
+    FiltreActif(Filtre, bool),
     /// (IPv4, IPv6)
     Ping(bool, bool),
     Upnp(bool),
@@ -462,6 +518,8 @@ impl Action {
                 (r.description, r.protocole, r.port_ext, r.dest) = (n.nom.trim().into(), n.proto.clone(), n.ext.trim().into(), format!("{}:{}", n.ip.trim(), n.int.trim()));
             },
             Action::SupprimerOuverture(o) => if let Some(l) = &mut e.ouvertures { l.retain(|x| x.id != o.id); },
+            Action::SupprimerFiltre(f) => if let Some(l) = &mut e.filtres { l.retain(|x| x != f); },
+            Action::FiltreActif(f, on) => for x in e.filtres.iter_mut().flatten().filter(|x| *x == f) { x.active = *on; },
             Action::Regler(id, v) if *v != Valeur::Bouton => for r in e.reglages.iter_mut().filter(|r| r.id == *id) { r.valeur = v.clone(); },
             Action::Parefeu(v6, n) => if let Some(p) = &mut e.parefeu { if *v6 { p.niveau6 = n.clone() } else { p.niveau4 = n.clone() } },
             Action::Ping(a, b) => if let Some(p) = &mut e.parefeu { (p.ping4, p.ping6) = (*a, *b); },
@@ -480,7 +538,7 @@ impl Action {
             Action::Voyants(on) => e.voyants = Some(*on),
             Action::Port(a, n) => for p in e.prises.iter_mut().filter(|p| p.reglage.as_ref().is_some_and(|r| r.itf == a.itf)) { p.reglage = Some(n.clone()); },
             Action::Service(n, quoi) => for s in e.services.iter_mut().filter(|s| s.nom == *n) { s.marche = quoi != "stop"; },
-            Action::Reveiller(_) | Action::Redemarrer | Action::Sauvegarder | Action::NommerRouteur(_) | Action::Fuseau(..) | Action::Voisins | Action::Journal | Action::Reconnecter | Action::ChercherMaj | Action::MettreAJour(_) | Action::Regler(..) | Action::AjouterOuverture(_) => {}
+            Action::Reveiller(_) | Action::Redemarrer | Action::Sauvegarder | Action::NommerRouteur(_) | Action::Fuseau(..) | Action::Voisins | Action::Journal | Action::Reconnecter | Action::ChercherMaj | Action::MettreAJour(_) | Action::Regler(..) | Action::AjouterOuverture(_) | Action::AjouterFiltre(_) => {}
         }
     }
 
@@ -511,6 +569,9 @@ impl Action {
             Action::MettreAJour(v) => if v.is_empty() { tr("Mise à jour du routeur", "Router update").into() } else { f!("Mise à jour vers {v}" => "Update to {v}") },
             Action::Regler(id, _) => crate::reglages::fiche(id).nom.into(),
             Action::Parefeu(v6, _) => f!("Pare-feu {}" => "Firewall {}", if *v6 { "IPv6" } else { "IPv4" }),
+            Action::AjouterFiltre(x) => f!("Règle de pare-feu « {} »" => "Firewall rule \"{}\"", x.nom.trim()),
+            Action::SupprimerFiltre(x) => f!("Suppression de la règle « {} »" => "Deleting the rule \"{}\"", x.nom),
+            Action::FiltreActif(x, on) => f!("Règle « {} » {}" => "Rule \"{}\" {}", x.nom, if *on { tr("activée", "enabled") } else { tr("désactivée", "disabled") }),
             Action::Ping(..) => tr("Réponse au ping", "Ping answer").into(),
             Action::Upnp(_) => "UPnP".into(),
             Action::Dmz(_) => "DMZ".into(),

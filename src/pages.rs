@@ -252,11 +252,14 @@ impl App {
             let aide = match actuel.as_str() {
                 "Low" => tr("Peu de filtrage : ton réseau est moins protégé.", "Little filtering: your network is less protected."), "Medium" => tr("Convient à presque toutes les maisons.", "Suits almost every home."),
                 "High" => tr("Filtrage strict : certains jeux, VPN ou applications peuvent être gênés.", "Strict filtering: some games, VPNs or applications may be affected."),
-                "Custom" => tr("Personnalisé sur la page de la box. Choisir un niveau le remplacera.", "Custom, set on the router's page. Choosing a level will replace it."), _ => "" };
-            rangee(ui, ic::BOUCLIER, &f!("Pare-feu {nom}" => "{nom} firewall"), aide, |ui| for (cle, texte) in [("High", tr("Élevé", "High")), ("Medium", tr("Moyen", "Medium")), ("Low", tr("Faible", "Low"))] {
+                "Custom" => tr("La box suit les règles personnalisées, plus bas.", "The router follows the custom rules below."), _ => "" };
+            rangee(ui, ic::BOUCLIER, &f!("Pare-feu {nom}" => "{nom} firewall"), aide, |ui| for (cle, texte) in [("High", tr("Élevé", "High")), ("Medium", tr("Moyen", "Medium")), ("Low", tr("Faible", "Low")), ("Custom", tr("Personnalisé", "Custom"))] {
+                // Sans la liste de ses règles, ce niveau se choisirait à l'aveugle.
+                if cle == "Custom" && e.filtres.is_none() && actuel != "Custom" { continue; }
                 if choix(ui, actuel == cle, libre, texte).clicked() && actuel != cle {
                     self.demander(Action::Parefeu(v6, cle.into()), f!("Passer le pare-feu {nom} au niveau {texte} ?{}" => "Set the {nom} firewall to {texte}?{}", match cle {
-                        "Low" => tr(" Ton réseau sera moins protégé.", " Your network will be less protected."), "High" => tr(" Certains jeux, VPN ou applications peuvent ne plus fonctionner.", " Some games, VPNs or applications may stop working."), _ => "" }));
+                        "Low" => tr(" Ton réseau sera moins protégé.", " Your network will be less protected."), "High" => tr(" Certains jeux, VPN ou applications peuvent ne plus fonctionner.", " Some games, VPNs or applications may stop working."),
+                        "Custom" => tr(" La box suivra les règles personnalisées de la liste. S'il en manque une, Internet peut ne plus marcher : vérifie-les avant. Pour revenir en arrière, choisis « Moyen ».", " The router will follow the custom rules in the list. If one is missing, the Internet may stop working: check them first. To go back, choose \"Medium\"."), _ => "" }));
                 }
             });
         }); }
@@ -282,8 +285,99 @@ impl App {
                 }),
             } }
         }); }
+        self.filtres(ui, e, p, libre);
         if reglages::present(e, Onglet::Parefeu) { groupe(ui, tr("Internet et débit", "Internet and bandwidth"), |ui| self.reglages_simples(ui, e, Onglet::Parefeu)); }
         ui.add_space(10.0);
+    }
+
+    /// Règles personnalisées du pare-feu : la liste, puis de quoi en ajouter une.
+    fn filtres(&mut self, ui: &mut egui::Ui, e: &Etat, p: &Parefeu, libre: bool) {
+        let Some(l) = &e.filtres else { return };
+        // La Livebox ne parle pas de sens, et ne suit ses règles qu'à un seul niveau.
+        let livebox = self.capacites().niveaux;
+        let openwrt = self.fiches[self.courant()].c.genre == "openwrt";
+        let tout = tr("Tout", "All");
+        let nom_proto = |p: &str| match p { "" => tout.to_string(), "TCP,UDP" => "TCP + UDP".into(), "ICMP" => "ICMP (ping)".into(), p => p.into() };
+        let action_ = |oui: bool| if oui { tr("Autoriser", "Allow") } else { tr("Bloquer", "Block") };
+        let version = |v: u8| match v { 4 => "IPv4", 6 => "IPv6", _ => "IPv4 + IPv6" };
+        let cotes = |s: &str| match s { "sortie" => (tr("Maison", "Home"), "Internet"), "entree" => ("Internet", tr("Maison", "Home")), "routeur" => ("Internet", tr("Ce routeur", "This router")), _ => (tr("Partout", "Anywhere"), tr("Partout", "Anywhere")) };
+        let bout = |cote: &str, ip: &str, port: &str| { let a = if ip.is_empty() { cote } else { ip }; if port.is_empty() { a.to_string() } else { f!("{a}, port {port}" => "{a}, port {port}") } };
+        let lignes: Vec<[String; 5]> = l.iter().map(|f| { let (a, b) = cotes(&f.sens); [f.nom.clone(), action_(f.autorise).into(), format!("{} {}", version(f.ip), if f.proto.is_empty() { tout } else { &f.proto }), bout(a, &f.source, &f.port_source), bout(b, &f.dest, &f.port_dest)] }).collect();
+        groupe(ui, tr("Règles personnalisées", "Custom rules"), |ui| {
+            let inactives = [(&p.niveau4, 4, "IPv4"), (&p.niveau6, 6, "IPv6")].into_iter().filter(|(n, v, _)| livebox && n.as_str() != "Custom" && l.iter().any(|f| f.ip == *v)).map(|x| x.2).collect::<Vec<_>>().join(tr(" et ", " and "));
+            if !inactives.is_empty() { rangee_coloree(ui, ic::ATTENTION, orange(), &f!("Règles {inactives} sans effet pour l'instant" => "{inactives} rules have no effect for now"), tr("La Livebox ne les suit qu'au niveau « Personnalisé ».", "The Livebox only follows them at the \"Custom\" level."), |_| {}); }
+            carte(ui, |ui| {
+                if l.is_empty() { ui.label(RichText::new(tr("Aucune règle personnalisée.", "No custom rule.")).weak()); return; }
+                if !livebox { ui.label(RichText::new(tr("Le routeur les lit dans l'ordre : la première qui correspond décide.", "The router reads them in order: the first match decides.")).small().weak()); }
+                let mut mini: Vec<f32> = [90.0, 70.0, 90.0, 90.0, 90.0].iter().enumerate().map(|(i, m)| (largeur(ui, egui::TextStyle::Body, lignes.iter().map(|x| x[i].as_str())) + if i == 0 { 26.0 } else { 8.0 }).clamp(*m, 260.0)).chain([190.0]).collect();
+                for (n, m) in [(4, 130.0), (3, 100.0), (0, 110.0)] { outils::serrer(ui, &mut mini, n, m); }
+                let c = outils::repartir(ui, &mini);
+                ui.push_id("filtres", |ui| outils::defilement(ui, &mini).show(ui, |ui| {
+                    let mut t = TableBuilder::new(ui).striped(true).vscroll(false).cell_layout(egui::Layout::left_to_right(egui::Align::Center));
+                    for w in &c { t = t.column(Column::exact(*w).clip(true)); }
+                    t.header(25.0, |mut h| for t in [tr("Nom", "Name"), "Action", tr("Trafic", "Traffic"), tr("De", "From"), tr("Vers", "To"), ""] { h.col(|ui| { ui.strong(t); }); })
+                        .body(|b| b.rows(33.0, l.len(), |mut row| {
+                            let (f, x) = (&l[row.index()], &lignes[row.index()]);
+                            row.col(|ui| { point(ui, if f.active { vert() } else { encre(160) }); ui.label(&x[0]).on_hover_text(&x[0]); });
+                            row.col(|ui| { ui.label(RichText::new(&x[1]).color(if !f.active { encre(160) } else if f.autorise { vert() } else { orange() })); });
+                            for t in &x[2..] { row.col(|ui| { ui.label(t).on_hover_text(t); }); }
+                            row.col(|ui| {
+                                if ui.add_enabled(libre, egui::Button::new(if f.active { tr("Désactiver", "Disable") } else { tr("Activer", "Enable") }).small().min_size(egui::vec2(88.0, 0.0))).clicked() {
+                                    self.demander(Action::FiltreActif(f.clone(), !f.active), f!("{} la règle « {} » ?" => "{} the rule \"{}\"?", if f.active { tr("Désactiver", "Disable") } else { tr("Activer", "Enable") }, f.nom));
+                                }
+                                if ui.add_enabled(libre, egui::Button::new(tr("Supprimer", "Delete")).small()).clicked() {
+                                    self.demander(Action::SupprimerFiltre(f.clone()), f!("Supprimer la règle « {} » ({} {}, de {} vers {}) ?" => "Delete the rule \"{}\" ({} {}, from {} to {})?", f.nom, x[1], x[2], x[3], x[4]));
+                                }
+                            });
+                        }));
+                }));
+            });
+            let mut ajouter = None;
+            carte(ui, |ui| {
+                ui.label(tr("Nouvelle règle", "New rule"));
+                ui.label(RichText::new(tr("Une case vide veut dire « peu importe ».", "An empty box means \"any\".")).small().weak());
+                let f = &mut self.filtre_neuf;
+                // Ce que ce routeur n'accepte pas revient à une valeur permise.
+                if f.ip == 0 && !openwrt { f.ip = 4; }
+                if livebox { f.sens.clear(); } else if f.sens.is_empty() { f.sens = "sortie".into(); }
+                let protos: &[&str] = if livebox { &["TCP,UDP", "TCP", "UDP", "ESP", "AH", "GRE"] } else { &["", "TCP,UDP", "TCP", "UDP", "ICMP"] };
+                if !protos.contains(&f.proto.as_str()) { f.proto = protos[0].into(); }
+
+                ui.add_space(2.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(champ_texte(&mut f.nom).hint_text(tr("Nom", "Name")).desired_width(150.0));
+                    egui::ComboBox::from_id_salt("filtre action").width(105.0).selected_text(action_(f.autorise)).show_ui(ui, |ui| for x in [true, false] { option(ui, &mut f.autorise, x, action_(x)); });
+                    if !livebox {
+                        let nom = |s: &str| { let (a, b) = cotes(s); format!("{a} > {b}") };
+                        egui::ComboBox::from_id_salt("filtre sens").width(170.0).selected_text(nom(&f.sens)).show_ui(ui, |ui| for s in ["sortie", "entree", "routeur"] { option(ui, &mut f.sens, s.into(), nom(s)); });
+                    }
+                    egui::ComboBox::from_id_salt("filtre ip").width(if openwrt { 115.0 } else { 75.0 }).selected_text(version(f.ip)).show_ui(ui, |ui| for v in if openwrt { &[0u8, 4, 6][..] } else { &[4, 6] } { option(ui, &mut f.ip, *v, version(*v)); });
+                    egui::ComboBox::from_id_salt("filtre proto").width(110.0).selected_text(nom_proto(&f.proto)).show_ui(ui, |ui| for p in protos { option(ui, &mut f.proto, p.to_string(), nom_proto(p)); });
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let exemple = if f.ip == 6 { "2001:db8::5" } else { "192.168.1.20" };
+                    let (ports, large) = (f.a_des_ports(), if f.ip == 6 { 210.0 } else { 140.0 });
+                    for (t, ip, port) in [(tr("De", "From"), &mut f.source, &mut f.port_source), (tr("Vers", "To"), &mut f.dest, &mut f.port_dest)] {
+                        ui.label(t);
+                        ui.add(champ_texte(ip).hint_text(exemple).desired_width(large));
+                        // Sans TCP ni UDP, il n'y a pas de port.
+                        if ports { ui.add(champ_texte(port).hint_text("Port").desired_width(80.0)); }
+                        ui.add_space(4.0);
+                    }
+                    let erreur = f.verifier(l);
+                    let b = ui.add_enabled(libre && erreur.is_none(), egui::Button::new(tr("Ajouter…", "Add…")));
+                    if b.clicked() { ajouter = Some(f.propre()); }
+                    if let Some(x) = erreur { b.on_disabled_hover_text(x); }
+                });
+            });
+            if let Some(f) = ajouter {
+                let (a, b) = cotes(&f.sens);
+                let danger = if f.autorise && f.sens != "sortie" && f.source.is_empty() { tr(" Tout Internet pourra passer par là.", " The whole Internet will be able to get in this way.") }
+                    else if !f.autorise && f.source.is_empty() && f.dest.is_empty() && f.port_source.is_empty() && f.port_dest.is_empty() && f.sens != "routeur" { tr(" Sans adresse ni port, elle peut couper Internet à toute la maison.", " With no address or port, it can cut off the Internet for the whole home.") } else { "" };
+                let t = f!("{} {} {}, de {} vers {} ?{danger}" => "{} {} {}, from {} to {}?{danger}", action_(f.autorise), version(f.ip), nom_proto(&f.proto), bout(a, &f.source, &f.port_source), bout(b, &f.dest, &f.port_dest));
+                self.demander(Action::AjouterFiltre(f), t);
+            }
+        });
     }
 
     pub fn page_dhcp(&mut self, ui: &mut egui::Ui, e: &Etat) {

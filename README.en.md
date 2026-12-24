@@ -87,6 +87,7 @@ Internet status, key figures and anything that needs attention, without opening 
 | Edit a port that is already open | ✅ ¹¹ | ✅ ¹¹ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ ¹¹ | ✅ ¹¹ ⁶ | ✅ ¹¹ | ✅ | ✅ ¹¹ | ➖ |
 | IPv6 openings | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
 | Firewall level | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Custom firewall rules | ✅ | ❌ | ❌ | ❌ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ➖ |
 | Ping answer, DMZ | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ✅ | DMZ ⁶ | ❌ | ✅ | ❌ | ➖ |
 | Turn UPnP on or off | ✅ | ✅ | ✅ | ❌ | ✅ ⁵ | ➖ | ❌ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |
 | Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |

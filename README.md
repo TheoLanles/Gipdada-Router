@@ -87,6 +87,7 @@ L'état d'Internet, les chiffres utiles et ce qui demande une action, sans ouvri
 | Modifier un port déjà ouvert | ✅ ¹¹ | ✅ ¹¹ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ ¹¹ | ✅ ¹¹ ⁶ | ✅ ¹¹ | ✅ | ✅ ¹¹ | ➖ |
 | Ouvertures IPv6 | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
 | Niveau du pare-feu | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
+| Règles de pare-feu personnalisées | ✅ | ❌ | ❌ | ❌ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ➖ |
 | Réponse au ping, DMZ | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ✅ | DMZ ⁶ | ❌ | ✅ | ❌ | ➖ |
 | Activer ou couper l'UPnP | ✅ | ✅ | ✅ | ❌ | ✅ ⁵ | ➖ | ❌ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |
 | Adresses réservées (DHCP) | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |

@@ -72,6 +72,7 @@ impl MikroTik {
             let (regles, dmz) = redirections(&self.table("ip/firewall/nat")?);
             e.regles = regles;
             let filtre = self.table("ip/firewall/filter")?;
+            e.filtres = Some([filtres(&filtre, 4), filtres(&self.table(table_filtre(6)).unwrap_or_default(), 6)].concat());
             let upnp = self.table("ip/upnp").unwrap_or_default();
             e.parefeu = Some(Parefeu { ping4: ping(&filtre).is_some_and(|r| !vrai(&r["disabled"])), upnp: vrai(&upnp["enabled"]), dmz: dmz.map(|d| d.1), ..Default::default() });
             for b in elements(&self.table("ip/dhcp-server/lease")?) {
@@ -120,7 +121,31 @@ impl MikroTik {
         self.appel("PUT", chemin, Some(regle)).map(|_| ())
     }
 
+    /// La règle doit être restée la même depuis sa lecture.
+    fn filtre(&self, f: &Filtre) -> Res<String> {
+        if filtres(&self.table(table_filtre(f.ip))?, f.ip).contains(f) { Ok(f.id.clone()) } else { Err(tr("Cette règle a changé entre-temps : relis la page", "This rule has changed meanwhile: reload the page").into()) }
+    }
+
     fn bail(&self, mac: &str) -> Res<Option<Value>> { Ok(elements(&self.table("ip/dhcp-server/lease")?).find(|b| b["mac-address"].as_str().is_some_and(|m| m.eq_ignore_ascii_case(mac))).cloned()) }
+}
+
+/// Table du pare-feu : IPv4 et IPv6 sont séparés.
+fn table_filtre(ip: u8) -> &'static str { if ip == 6 { "ipv6/firewall/filter" } else { "ip/firewall/filter" } }
+
+/// Règles écrites à la main : ni celles d'usine, ni les blocages de l'app, ni celles que l'app ne sait pas montrer en entier.
+fn filtres(t: &Value, ip: u8) -> Vec<Filtre> {
+    const CONNUS: [&str; 19] = [".id", "chain", "action", "comment", "disabled", "dynamic", "invalid", "bytes", "packets", "protocol", "src-address", "dst-address", "src-port", "dst-port", "in-interface", "in-interface-list", "out-interface", "out-interface-list", "log"];
+    elements(t).filter_map(|r| {
+        let v = |k: &str| txt(&r[k]);
+        let nom = v("comment");
+        if vrai(&r["dynamic"]) || nom.starts_with("defconf") || nom.starts_with(BLOCAGE) || !matches!(v("action").as_str(), "accept" | "drop" | "reject") { return None; }
+        // Un critère de plus (état de connexion, liste d'adresses…) : la règle dirait autre chose que ce qu'elle fait.
+        if r.as_object()?.keys().any(|k| !CONNUS.contains(&k.as_str()) && k != "log-prefix" && k != "reject-with") { return None; }
+        let a = |c: &str| !v(&format!("{c}-interface")).is_empty() || !v(&format!("{c}-interface-list")).is_empty();
+        let sens = match (v("chain").as_str(), a("in"), a("out")) { ("forward", false, true) => "sortie", ("forward", true, false) => "entree", ("input", true, false) => "routeur", _ => return None };
+        Some(Filtre { id: v(".id"), nom: if nom.is_empty() { tr("sans nom", "no name").into() } else { nom }, active: !vrai(&r["disabled"]), autorise: v("action") == "accept", ip, proto: v("protocol").replace("icmpv6", "icmp").to_uppercase(), sens: sens.into(),
+            source: v("src-address"), port_source: v("src-port"), dest: v("dst-address"), port_dest: v("dst-port") })
+    }).collect()
 }
 
 /// Règle d'usine qui accepte le ping.
@@ -182,6 +207,24 @@ impl Routeur for MikroTik {
                 let r = ping(&l).ok_or(tr("Aucune règle de ping dans le pare-feu de ce routeur : règle-le dans WinBox", "No ping rule in this router's firewall: set it in WinBox"))?;
                 self.appel("PATCH", &format!("ip/firewall/filter/{}", txt(&r[".id"])), Some(non(on)))?;
             }
+            Action::FiltreActif(f, on) => { let id = self.filtre(f)?; self.appel("PATCH", &format!("{}/{id}", table_filtre(f.ip)), Some(non(on)))?; }
+            Action::SupprimerFiltre(f) => { let id = self.filtre(f)?; self.appel("DELETE", &format!("{}/{id}", table_filtre(f.ip)), None)?; }
+            Action::AjouterFiltre(f) => {
+                let f = f.propre();
+                let t = self.table(table_filtre(f.ip))?;
+                if let Some(x) = f.verifier(&filtres(&t, f.ip)) { return Err(x.into()); }
+                let (chaine, cote) = match f.sens.as_str() { "sortie" => ("forward", "out"), "entree" => ("forward", "in"), "routeur" => ("input", "in"), _ => return Err(tr("Choisis un sens", "Choose a direction").into()) };
+                let cote = self.internet(cote)?;
+                // Devant les règles d'usine, sinon elles décident avant ; derrière les appareils bloqués par l'app, qui le restent.
+                let devant = elements(&t).find(|r| r["chain"] == chaine && !vrai(&r["dynamic"]) && !txt(&r["comment"]).starts_with(BLOCAGE)).map(|r| txt(&r[".id"]));
+                // Une règle de RouterOS n'a qu'un protocole : les deux à la fois en demandent deux.
+                for p in f.proto.split(',') {
+                    let mut v = json!({"chain": chaine, "action": if f.autorise { "accept" } else { "drop" }, "comment": f.nom, cote.0.clone(): cote.1});
+                    let p = p.to_lowercase();
+                    for (k, x) in [("protocol", if p == "icmp" && f.ip == 6 { "icmpv6" } else { &p }), ("src-address", &f.source), ("src-port", &f.port_source), ("dst-address", &f.dest), ("dst-port", &f.port_dest)] { if !x.is_empty() { v[k] = json!(x); } }
+                    self.ajouter(table_filtre(f.ip), v, devant.clone())?;
+                }
+            }
             Action::Upnp(on) => {
                 if *on && elements(&self.table("ip/upnp/interfaces")?).next().is_none() { return Err(tr("Choisis d'abord les cartes interne et externe de l'UPnP dans WinBox (IP, UPnP, Interfaces)", "First choose the internal and external UPnP interfaces in WinBox (IP, UPnP, Interfaces)").into()); }
                 self.appel("POST", "ip/upnp/set", Some(json!({"enabled": if *on { "yes" } else { "no" }})))?;
@@ -232,7 +275,7 @@ mod tests {
     fn faux() -> MikroTik {
         let mut t = json!({"system/resource": {"board-name": "hAP ax2", "version": "7.16", "uptime": "1h", "cpu-load": "3", "free-memory": "104857600", "total-memory": "1073741824"}, "system/identity": {"name": "MikroTik"},
             "ip/dhcp-server": [{".id": "*1", "address-pool": "p", "disabled": "false"}], "ip/pool": [{"name": "p", "ranges": "192.168.88.10-192.168.88.254"}], "interface/list/member": [{"list": "WAN", "interface": "ether1"}], "ip/firewall/nat": [],
-            "ip/firewall/filter": [{".id": "*2", "chain": "input", "protocol": "icmp", "action": "accept"}, {".id": "*3", "chain": "forward", "action": "fasttrack-connection"}], "ip/upnp": {"enabled": "false"}, "ip/arp": [],
+            "ip/firewall/filter": [{".id": "*2", "chain": "input", "protocol": "icmp", "action": "accept"}, {".id": "*3", "chain": "forward", "action": "fasttrack-connection"}], "ip/upnp": {"enabled": "false"}, "ip/arp": [], "ipv6/firewall/filter": [],
             "ip/dhcp-server/lease": [{".id": "*4", "mac-address": "AA:BB:CC:DD:EE:01", "address": "192.168.88.20", "host-name": "pc", "dynamic": "true", "status": "bound"}],
             "interface/wifi": [{".id": "*5", "name": "wifi1", "disabled": "false", "channel.band": "5ghz-ax", "configuration.ssid": "Maison"}], "interface/wifi/registration-table": [{"interface": "wifi1", "mac-address": "AA:BB:CC:DD:EE:01", "signal": "-55"}]});
         let mut n = 100;
@@ -258,6 +301,29 @@ mod tests {
             (200, "{}".into())
         });
         MikroTik { base: format!("http://127.0.0.1:{port}/rest"), ..MikroTik::new("x") }
+    }
+
+    #[test]
+    fn regles_du_parefeu() {
+        let mut m = faux();
+        m.connecter("x").unwrap();
+        m.agir(&Action::Bloquer("AA:BB:CC:DD:EE:01".into(), true)).unwrap();
+        let f = Filtre { nom: "jeux".into(), ip: 4, sens: "sortie".into(), proto: "TCP,UDP".into(), port_dest: "3074".into(), ..Default::default() };
+        m.agir(&Action::AjouterFiltre(f.clone())).unwrap();
+        m.agir(&Action::AjouterFiltre(Filtre { nom: "ping6".into(), ip: 6, sens: "routeur".into(), proto: "ICMP".into(), autorise: true, ..Default::default() })).unwrap();
+        assert!(m.agir(&Action::AjouterFiltre(f)).is_err());
+        // Après l'appareil bloqué, avant les règles d'usine.
+        assert_eq!(elements(&m.table("ip/firewall/filter").unwrap()).map(|r| txt(&r["comment"])).collect::<Vec<_>>(), ["", "Gipdada-Router AA:BB:CC:DD:EE:01", "jeux", "jeux", ""]);
+        assert_eq!(m.table("ipv6/firewall/filter").unwrap()[0]["protocol"], "icmpv6");
+        let l = Routeur::lire(&mut m).unwrap().filtres.unwrap();
+        assert_eq!(l.iter().map(|f| (f.nom.as_str(), f.ip, f.proto.as_str(), f.sens.as_str(), f.active)).collect::<Vec<_>>(), [("jeux", 4, "TCP", "sortie", true), ("jeux", 4, "UDP", "sortie", true), ("ping6", 6, "ICMP", "routeur", true)]);
+        m.agir(&Action::FiltreActif(l[0].clone(), false)).unwrap();
+        assert!(m.agir(&Action::SupprimerFiltre(l[0].clone())).is_err());
+        m.agir(&Action::SupprimerFiltre(l[2].clone())).unwrap();
+        let l = Routeur::lire(&mut m).unwrap().filtres.unwrap();
+        assert_eq!(l.iter().map(|f| f.active).collect::<Vec<_>>(), [false, true]);
+        // Une règle avec un critère que l'app ne montre pas n'est pas listée.
+        assert!(filtres(&json!([{"chain": "forward", "action": "drop", "in-interface-list": "WAN", "connection-state": "new"}]), 4).is_empty());
     }
 
     #[test]

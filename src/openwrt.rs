@@ -175,6 +175,27 @@ fn regle_ping<'a>(pare: &'a Value, p: &Place) -> Option<(&'a String, &'a Value)>
         && liste(&s["proto"]).iter().any(|x| x == "icmp") && liste(&s["icmp_type"]).iter().any(|x| x == "echo-request"))
 }
 
+/// Règles écrites à la main qui touchent Internet : ni celles d'usine, ni les blocages de l'app, ni le ping, réglés ailleurs.
+fn filtres(pare: &Value, p: &Place) -> Vec<Filtre> {
+    const USINE: [&str; 9] = ["Allow-DHCP-Renew", "Allow-Ping", "Allow-IGMP", "Allow-DHCPv6", "Allow-MLD", "Allow-ICMPv6-Input", "Allow-ICMPv6-Forward", "Allow-IPSec-ESP", "Allow-ISAKMP"];
+    let ping = regle_ping(pare, p).map(|r| r.0);
+    sections(pare, "rule").into_iter().filter(|(n, _)| Some(*n) != ping).filter_map(|(n, s)| {
+        let (nom, src, dest, cible) = (txt(&s["name"]), txt(&s["src"]), txt(&s["dest"]), txt(&s["target"]));
+        if USINE.contains(&nom.as_str()) || nom.starts_with("Blocage ") || !matches!(cible.as_str(), "ACCEPT" | "DROP" | "REJECT") { return None; }
+        let sens = match (src.as_str(), dest.as_str()) {
+            (a, b) if a == p.zone_lan && b == p.zone_wan => "sortie", (a, b) if a == p.zone_wan && b == p.zone_lan => "entree", (a, "") if a == p.zone_wan => "routeur",
+            _ => return None,
+        };
+        let l = liste(&s["proto"]);
+        let proto = if l.iter().any(|x| x == "all" || x == "any") { String::new() } else { protocoles(s) };
+        let champ = |k: &str| liste(&s[k]).join(" ").replace(':', "-");
+        let mut source = liste(&s["src_ip"]);
+        source.extend(liste(&s["src_mac"]));
+        Some(Filtre { id: n.clone(), nom: if nom.is_empty() { tr("sans nom", "no name").into() } else { nom }, active: active(s), autorise: cible == "ACCEPT", ip: match s["family"].as_str() { Some("ipv4") => 4, Some("ipv6") => 6, _ => 0 }, proto, sens: sens.into(),
+            source: source.join(" "), port_source: champ("src_port"), dest: liste(&s["dest_ip"]).join(" "), port_dest: champ("dest_port") })
+    }).collect()
+}
+
 fn blocages<'a>(pare: &'a Value, mac: &str) -> Vec<(&'a String, &'a Value)> {
     sections(pare, "rule").into_iter().filter(|(_, s)| a_mac(s, "src_mac", mac) && matches!(s["target"].as_str(), Some("REJECT" | "DROP")) && active(s)).collect()
 }
@@ -187,6 +208,7 @@ impl OpenWrt {
         let (dhcp, pare) = (self.config("dhcp")?, self.config("firewall")?);
         let (regles, dmz) = redirections(&pare, p);
         e.regles = regles.into_iter().map(|r| r.1).collect();
+        e.filtres = Some(filtres(&pare, p));
         let upnp = self.config("upnpd").ok();
         e.parefeu = Some(Parefeu { ping4: regle_ping(&pare, p).is_some_and(|r| active(r.1)), upnp: upnp.as_ref().is_some_and(|u| u["config"]["enabled"] == "1"),
             sans_upnp: upnp.is_none(), dmz: dmz.first().map(|d| d.1.clone()), ..Default::default() });
@@ -263,7 +285,23 @@ impl OpenWrt {
             let l: Vec<&String> = regles.iter().filter(|r| r.1.id == id).map(|r| &r.0).collect();
             match l[..] { [s] => Ok(s.clone()), [] => Err(tr("Cette règle n'existe plus", "This rule no longer exists")), _ => Err(tr("Plusieurs règles identiques : modifie-les depuis LuCI", "Several identical rules: change them in LuCI")) }
         };
+        // Le nom d'une section change quand la liste bouge : la règle doit être restée la même en tout point.
+        let filtre = |f: &Filtre| if filtres(&pare, &p).contains(f) { Ok(f.id.clone()) } else { Err(tr("Cette règle a changé entre-temps : relis la page", "This rule has changed meanwhile: reload the page")) };
         let etapes = match a {
+            Action::FiltreActif(f, on) => vec![regler(&filtre(f)?, json!({"enabled": if *on { "1" } else { "0" }}))],
+            Action::SupprimerFiltre(f) => vec![supprimer(&filtre(f)?)],
+            Action::AjouterFiltre(f) => {
+                let f = f.propre();
+                if let Some(x) = f.verifier(&filtres(&pare, &p)) { return Err(x.into()); }
+                let mut v = json!({"name": f.nom, "target": if f.autorise { "ACCEPT" } else { "REJECT" }, "proto": if f.proto.is_empty() { vec!["all".to_string()] } else { f.proto.split(',').map(str::to_lowercase).collect() }});
+                (v["src"], v["dest"]) = match f.sens.as_str() { "sortie" => (json!(p.zone_lan), json!(p.zone_wan)), "entree" => (json!(p.zone_wan), json!(p.zone_lan)), "routeur" => (json!(p.zone_wan), Value::Null), _ => return Err(tr("Choisis un sens", "Choose a direction").into()) };
+                // Depuis Internet, un refus muet n'annonce pas que le routeur est là.
+                if !f.autorise && f.sens != "sortie" { v["target"] = json!("DROP"); }
+                for (k, x) in [("src_ip", &f.source), ("src_port", &f.port_source), ("dest_ip", &f.dest), ("dest_port", &f.port_dest)] { if !x.is_empty() { v[k] = json!(x); } }
+                if f.ip != 0 { v["family"] = json!(format!("ipv{}", f.ip)); }
+                if let Some(o) = v.as_object_mut() { o.retain(|_, x| !x.is_null()); }
+                vec![("add", json!({"type": "rule", "values": v}))]
+            }
             Action::RegleActive(id, on) => vec![regler(&trouver(id)?, json!({"enabled": if *on { "1" } else { "0" }}))],
             Action::SupprimerRegle(id) => vec![supprimer(&trouver(id)?)],
             Action::AjouterRegle(n) => {
@@ -522,6 +560,32 @@ mod tests {
         assert!(!e.principal && e.regles.is_empty() && e.parefeu.is_none() && e.clients.is_empty() && e.avertissements.is_empty(), "{e:?}");
         assert!(o.agir(&Action::Dmz(Some("127.0.0.9".into()))).is_err());
         assert_eq!(*conf.lock().unwrap(), usine("1"));
+    }
+
+    #[test]
+    fn regles_du_parefeu() {
+        let (mut o, conf) = faux(true);
+        // Une règle d'une autre zone n'est pas la nôtre.
+        conf.lock().unwrap()["firewall"]["r3"] = json!({".type": "rule", ".index": 10, "name": "vpn", "src": "vpn", "dest": "lan", "target": "ACCEPT"});
+        assert_eq!(o.lire().unwrap().filtres, Some(vec![]));
+        let f = Filtre { nom: "camera".into(), sens: "sortie".into(), source: "192.168.1.30".into(), ..Default::default() };
+        o.agir(&Action::AjouterFiltre(f.clone())).unwrap();
+        o.agir(&Action::AjouterFiltre(Filtre { nom: "web".into(), sens: "entree".into(), autorise: true, ip: 6, proto: "TCP,UDP".into(), port_dest: "80".into(), ..Default::default() })).unwrap();
+        assert!(o.agir(&Action::AjouterFiltre(f)).is_err());
+        let l = o.lire().unwrap().filtres.unwrap();
+        assert_eq!(l.iter().map(|f| (f.nom.as_str(), f.sens.as_str(), f.active, f.autorise, f.ip, f.proto.as_str(), f.source.as_str(), f.port_dest.as_str())).collect::<Vec<_>>(),
+            [("camera", "sortie", true, false, 0, "", "192.168.1.30", ""), ("web", "entree", true, true, 6, "TCP,UDP", "", "80")]);
+        {
+            let c = conf.lock().unwrap();
+            let r = &c["firewall"][&l[0].id];
+            assert_eq!((&r["src"], &r["dest"], &r["target"], &r["proto"]), (&json!("lan"), &json!("wan"), &json!("REJECT"), &json!(["all"])));
+        }
+        o.agir(&Action::FiltreActif(l[0].clone(), false)).unwrap();
+        // Lue avant le changement : l'app ne touche pas à une règle qui n'est plus la même.
+        assert!(o.agir(&Action::SupprimerFiltre(l[0].clone())).is_err());
+        o.agir(&Action::SupprimerFiltre(Filtre { active: false, ..l[0].clone() })).unwrap();
+        assert_eq!(o.lire().unwrap().filtres.unwrap().len(), 1);
+        assert_eq!(conf.lock().unwrap()["firewall"]["r1"]["name"], "Allow-Ping");
     }
 
     #[test]

@@ -672,6 +672,8 @@ struct App {
     /// Règle en cours de modification dans le formulaire des ports, et son routeur.
     modifiee: Option<(String, Regle, NouvelleRegle)>,
     ouverture: Ouverture,
+    /// Règle de pare-feu en cours d'écriture.
+    filtre_neuf: Filtre,
     /// Textes tapés dans les réglages simples : (routeur, réglage).
     saisies: HashMap<(String, String), String>,
     /// Port de switch en cours de modification : routeur, avant, après, VLAN tapé.
@@ -712,6 +714,7 @@ impl App {
             regle: NouvelleRegle { proto: "TCP".into(), ..Default::default() },
             modifiee: None,
             ouverture: Ouverture::default(),
+            filtre_neuf: Filtre::default(),
             saisies: HashMap::new(),
             port_modifie: None,
             sortie: Default::default(),
