@@ -81,7 +81,7 @@ impl App {
                         },
                         Valeur::Choix(actuel, l) => {
                             let mut v = actuel.clone();
-                            ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt(&r.id).width(170.0).selected_text(clair(&r.id, actuel)).show_ui(ui, |ui| for x in l { ui.selectable_value(&mut v, x.clone(), clair(&r.id, x)); }));
+                            ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt(&r.id).width(170.0).selected_text(clair(&r.id, actuel)).show_ui(ui, |ui| for x in l { option(ui, &mut v, x.clone(), clair(&r.id, x)); }));
                             if v != *actuel { let c = clair(&r.id, &v); demande = Some((Valeur::Choix(v, l.clone()), f!("{nom} : passer à « {c} » ? {}" => "{nom}: switch to \"{c}\"? {}", t.oui))); }
                         }
                         Valeur::Texte(actuel) => {
@@ -172,7 +172,7 @@ impl App {
                 let o = &mut self.ouverture;
                 if o.proto.is_empty() { o.proto = "TCP".into(); }
                 ui.add(champ_texte(&mut o.nom).hint_text(tr("Nom", "Name")).desired_width(130.0));
-                egui::ComboBox::from_id_salt("proto6").width(85.0).selected_text(&o.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { ui.selectable_value(&mut o.proto, p.into(), p); });
+                egui::ComboBox::from_id_salt("proto6").width(85.0).selected_text(&o.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { option(ui, &mut o.proto, p.into(), p); });
                 ui.add(champ_texte(&mut o.port).hint_text("Port").desired_width(90.0));
                 ui.add(champ_texte(&mut o.ip).hint_text(tr("Adresse IPv6 de l'appareil", "Device's IPv6 address")).desired_width(250.0));
                 let x = verifier_ouverture(o, l);

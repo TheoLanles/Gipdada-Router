@@ -1,7 +1,7 @@
 //! Apparence Windows 11 : fond Mica, polices Segoe, couleur d'accent du système et contrôles.
 use eframe::egui::{self, *};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::sync::{atomic::{AtomicBool, Ordering}, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Thème clair affiché.
 static CLAIR: AtomicBool = AtomicBool::new(false);
@@ -71,10 +71,48 @@ pub mod ic {
 pub fn voile(a: u8) -> Color32 { if clair() { Color32::from_black_alpha((a as f32 * 0.7) as u8) } else { blanc(a) } }
 
 /// Teintes de l'accent pour le thème sombre et pour le clair.
-static ACCENT: OnceLock<(Color32, Color32)> = OnceLock::new();
+static ACCENT: [AtomicU32; 2] = [AtomicU32::new(0x60CDFF), AtomicU32::new(0x005FB8)];
 pub fn accent() -> Color32 {
-    let (sombre, fonce) = *ACCENT.get_or_init(|| accent_windows().unwrap_or((Color32::from_rgb(96, 205, 255), Color32::from_rgb(0, 95, 184))));
-    if clair() { fonce } else { sombre }
+    let [_, r, v, b] = ACCENT[clair() as usize].load(Ordering::Relaxed).to_be_bytes();
+    Color32::from_rgb(r, v, b)
+}
+
+/// Reprend la couleur d'accent de Windows. Vrai si elle a changé : l'apparence est alors à refaire.
+pub fn suivre_accent() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("RESEAU_BLEU").is_some() { return false; }
+    let Some((sombre, fonce)) = accent_windows() else { return false };
+    let mut change = false;
+    for (place, c) in ACCENT.iter().zip([sombre, fonce]) {
+        let n = u32::from_be_bytes([0, c.r(), c.g(), c.b()]);
+        change |= place.swap(n, Ordering::Relaxed) != n;
+    }
+    change
+}
+
+/// Écart de clarté entre deux couleurs, de 1 à 21. Il en faut 4,5 pour lire un texte.
+fn contraste(a: Color32, b: Color32) -> f32 {
+    let l = |c: Color32| { let c = Rgba::from(c); 0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05 };
+    let (a, b) = (l(a), l(b));
+    a.max(b) / a.min(b)
+}
+
+/// Même teinte, éclaircie ou assombrie jusqu'à se lire sur ce fond.
+fn lisible_sur(c: Color32, fond: Color32, eclaircir: bool) -> Color32 {
+    let x = [c.r(), c.g(), c.b()].map(|v| v as f32 / 255.0);
+    let (haut, bas) = (x.iter().copied().fold(0.0, f32::max), x.iter().copied().fold(1.0, f32::min));
+    let (clarte, ecart) = ((haut + bas) / 2.0, haut - bas);
+    let force = |l: f32| (1.0 - (2.0 * l - 1.0).abs()).max(0.001);
+    let mut l = clarte;
+    let mut c = c;
+    while contraste(c, fond) < 5.0 && (0.0..=1.0).contains(&l) {
+        l += if eclaircir { 0.01 } else { -0.01 };
+        // La saturation reste la même : seule la clarté change.
+        let k = if ecart > 0.0 { force(l) / force(clarte) } else { 0.0 };
+        let [r, v, b] = x.map(|v| ((l + (v - clarte) * k).clamp(0.0, 1.0) * 255.0).round() as u8);
+        c = Color32::from_rgb(r, v, b);
+    }
+    c
 }
 
 /// Fond de la fenêtre. Mica est dessiné par Windows 11.
@@ -145,10 +183,12 @@ fn accent_windows() -> Option<(Color32, Color32)> {
     // HKEY_CURRENT_USER, RRF_RT_REG_BINARY. Les tampons vivent jusqu'à la fin de l'appel.
     let r = unsafe { RegGetValueW(0x8000_0001u32 as i32 as isize, chemin.as_ptr(), nom.as_ptr(), 8, std::ptr::null_mut(), d.as_mut_ptr(), &mut n) };
     if r != 0 || n < 20 { return None; }
-    let poids = |i: usize| d[i] as u32 * 3 + d[i + 1] as u32 * 6 + d[i + 2] as u32;
     let c = |i: usize| Color32::from_rgb(d[i], d[i + 1], d[i + 2]);
-    // Accent presque noir, ou trop clair pour du texte blanc : on garde le bleu de Windows, le même dans les deux thèmes.
-    (poids(4) > 1000 && poids(16) < 1250).then(|| (c(4), c(16)))
+    // Un accent presque noir, ou très clair, garde sa teinte mais devient lisible sur les cartes.
+    // Sur fond clair, la nuance foncée d'un accent déjà sombre passerait pour du noir : on part alors de la nuance claire.
+    let papier = Color32::from_gray(249);
+    let fonce = if contraste(c(16), papier) > 9.0 { c(4) } else { c(16) };
+    Some((lisible_sur(c(4), Color32::from_gray(50), true), lisible_sur(fonce, papier, false)))
 }
 
 /// Poignée Windows de la fenêtre, 0 si introuvable.
@@ -493,6 +533,15 @@ pub fn choix(ui: &mut Ui, actif: bool, libre: bool, t: impl Into<String>) -> Res
     ui.add_enabled(libre || actif, if actif { Button::new(t.color(sur_accent())).fill(accent()) } else { Button::new(t) })
 }
 
+/// Ligne d'une liste déroulante : la valeur choisie a un fond discret et une barre d'accent, comme dans Windows 11.
+pub fn option<T: PartialEq>(ui: &mut Ui, valeur: &mut T, x: T, t: impl Into<String>) -> Response {
+    let actif = *valeur == x;
+    let mut r = ui.add(Button::selectable(false, t.into()).frame_when_inactive(actif));
+    if actif { ui.painter().rect_filled(Rect::from_center_size(pos2(r.rect.left() + 1.5, r.rect.center().y), vec2(3.0, 15.0)), 2, accent()); }
+    if r.clicked() && !actif { *valeur = x; r.mark_changed(); }
+    r
+}
+
 /// Comme `choix`, avec une icône devant.
 pub fn choix_icone(ui: &mut Ui, actif: bool, ic: &str, t: &str) -> Response {
     let c = if actif { sur_accent() } else { encre(240) };
@@ -537,6 +586,19 @@ pub fn barre_navigation(ui: &Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Accent foncé, vif, gris ou très clair : lisible dans les deux thèmes, et la teinte ne change pas.
+    #[test]
+    fn accent_toujours_lisible() {
+        for c in [(77, 56, 122), (33, 24, 52), (0, 120, 212), (255, 185, 0), (90, 90, 90), (0, 0, 0), (255, 255, 255), (232, 17, 35)] {
+            let c = Color32::from_rgb(c.0, c.1, c.2);
+            let (s, f) = (lisible_sur(c, Color32::from_gray(50), true), lisible_sur(c, Color32::from_gray(249), false));
+            assert!(contraste(s, Color32::from_gray(50)) >= 4.5 && contraste(s, Color32::BLACK) >= 4.5, "{c:?} {s:?}");
+            assert!(contraste(f, Color32::from_gray(249)) >= 4.5 && contraste(f, Color32::WHITE) >= 4.5, "{c:?} {f:?}");
+        }
+        let v = lisible_sur(Color32::from_rgb(77, 56, 122), Color32::from_gray(50), true);
+        assert!(v.b() > v.r() && v.r() > v.g(), "{v:?}");
+    }
 
     #[test]
     fn la_barre_glisse() {

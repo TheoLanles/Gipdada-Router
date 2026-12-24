@@ -230,8 +230,8 @@ impl App {
                     let auto = if r.canal > 0 { f!("Automatique ({})" => "Automatic ({})", r.canal) } else { tr("Automatique", "Automatic").into() };
                     ui.label(RichText::new(tr("Canal", "Channel")).weak());
                     ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt(&r.id).width(160.0).selected_text(canal.map_or(auto, |c| c.to_string())).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut canal, None, tr("Automatique", "Automatic"));
-                        for c in &r.canaux { ui.selectable_value(&mut canal, Some(*c), f!("Canal {c}" => "Channel {c}")); }
+                        option(ui, &mut canal, None, tr("Automatique", "Automatic"));
+                        for c in &r.canaux { option(ui, &mut canal, Some(*c), f!("Canal {c}" => "Channel {c}")); }
                     }));
                     if canal != avant {
                         self.demander(Action::Canal(r.id.clone(), canal), f!("Passer le Wi-Fi {} sur {} ? Les appareils de cette bande seront coupés quelques instants{}." => "Switch the {} Wi-Fi to {}? Devices on this band will be cut off for a moment{}.", r.bande,

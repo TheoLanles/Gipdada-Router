@@ -27,8 +27,8 @@ fn heure(m: u16) -> String { f!("{} h {:02}" => "{}:{:02}", m / 60, m % 60) }
 fn choix_heure(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, m: &mut u16) {
     let avant = *m;
     egui::ComboBox::from_id_salt(id).width(90.0).selected_text(heure(*m)).show_ui(ui, |ui| {
-        if avant % 30 != 0 { ui.selectable_value(m, avant, heure(avant)); }
-        for h in (0..1440).step_by(30) { ui.selectable_value(m, h, heure(h)); }
+        if avant % 30 != 0 { option(ui, m, avant, heure(avant)); }
+        for h in (0..1440).step_by(30) { option(ui, m, h, heure(h)); }
     });
 }
 
@@ -253,7 +253,7 @@ impl App {
             ui.horizontal(|ui| {
                 let n = &mut self.avance.dns;
                 if !d.services.contains(&n.service) { n.service = d.services[0].clone(); }
-                egui::ComboBox::from_id_salt("service").width(100.0).selected_text(&n.service).show_ui(ui, |ui| for s in &d.services { ui.selectable_value(&mut n.service, s.clone(), s); });
+                egui::ComboBox::from_id_salt("service").width(100.0).selected_text(&n.service).show_ui(ui, |ui| for s in &d.services { option(ui, &mut n.service, s.clone(), s); });
                 ui.add(champ_texte(&mut n.nom).hint_text(tr("maison.ddns.net", "home.ddns.net")).desired_width(180.0));
                 ui.add(champ_texte(&mut n.utilisateur).hint_text(tr("Utilisateur", "User")).desired_width(150.0));
                 ui.add(champ_secret(&mut n.mdp.0).hint_text(tr("Mot de passe", "Password")).desired_width(150.0));

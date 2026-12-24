@@ -1611,7 +1611,7 @@ impl App {
         let formulaire = |ui: &mut egui::Ui| ui.horizontal(|ui| {
             let n = &mut self.regle;
             ui.add(champ_texte(&mut n.nom).hint_text(tr("Nom", "Name")).desired_width(130.0));
-            egui::ComboBox::from_id_salt("proto").width(85.0).selected_text(&n.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { ui.selectable_value(&mut n.proto, p.into(), p); });
+            egui::ComboBox::from_id_salt("proto").width(85.0).selected_text(&n.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { option(ui, &mut n.proto, p.into(), p); });
             ui.add(champ_texte(&mut n.ext).hint_text(tr("Port externe", "External port")).desired_width(105.0));
             ui.label(tr("vers", "to"));
             ui.add(champ_texte(&mut n.ip).hint_text("192.168.1.x").desired_width(115.0));
@@ -1647,7 +1647,7 @@ impl App {
                 if let Some((_, m, n)) = edition.as_mut().filter(|x| x.1.id == r.id) {
                     row.col(|ui| { point(ui, if r.active { vert() } else { encre(160) }); ui.add(champ_texte(&mut n.nom).hint_text(tr("Nom", "Name")).desired_width(ui.available_width() - 14.0)); });
                     row.col(|ui| { ui.label(tr("manuel", "manual")); });
-                    row.col(|ui| { egui::ComboBox::from_id_salt("proto de la ligne").width(ui.available_width().min(88.0)).selected_text(&n.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { ui.selectable_value(&mut n.proto, p.into(), p); }); });
+                    row.col(|ui| { egui::ComboBox::from_id_salt("proto de la ligne").width(ui.available_width().min(88.0)).selected_text(&n.proto).show_ui(ui, |ui| for p in ["TCP", "UDP", "TCP,UDP"] { option(ui, &mut n.proto, p.into(), p); }); });
                     row.col(|ui| { ui.add(champ_texte(&mut n.ext).hint_text(tr("Port externe", "External port")).desired_width((ui.available_width() - 14.0).min(100.0))); });
                     row.col(|ui| {
                         ui.add(champ_texte(&mut n.ip).hint_text("192.168.1.x").desired_width(100.0));
@@ -1789,6 +1789,7 @@ impl eframe::App for App {
         let transparent = transparence();
         if std::mem::replace(&mut self.transparent, transparent) != transparent { self.fond_attendu = true; }
         if std::mem::take(&mut self.fond_attendu) { self.mica = poser_fond(self.fenetre, self.fond()); ctx.request_repaint(); }
+        if suivre_accent() && self.theme == Some(en_clair) { appliquer(ctx, en_clair); ctx.request_repaint(); }
         if self.theme != Some(en_clair) {
             self.fond_attendu = self.theme.is_none();
             self.theme = Some(en_clair);

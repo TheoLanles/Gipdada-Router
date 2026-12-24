@@ -294,8 +294,8 @@ impl App {
                         case(ui, 0, &mut |ui| { ui.add(champ_texte(&mut n.nom).hint_text(&n.itf).char_limit(80).desired_width(l[0] - 12.0)); });
                         case(ui, 1, &mut |ui| { ui.add_enabled_ui(!r.ce_pc, |ui| {
                             let max = if n.itf.starts_with('G') { 4 } else { 3 };
-                            egui::ComboBox::from_id_salt("vitesse du port").width(78.0).selected_text(vitesse(&n.vitesse)).show_ui(ui, |ui| for v in &["auto", "10", "100", "1000"][..max] { ui.selectable_value(&mut n.vitesse, v.to_string(), vitesse(v)); });
-                            egui::ComboBox::from_id_salt("duplex du port").width(78.0).selected_text(duplex(&n.duplex)).show_ui(ui, |ui| for v in ["auto", "full", "half"] { ui.selectable_value(&mut n.duplex, v.to_string(), duplex(v)); });
+                            egui::ComboBox::from_id_salt("vitesse du port").width(78.0).selected_text(vitesse(&n.vitesse)).show_ui(ui, |ui| for v in &["auto", "10", "100", "1000"][..max] { option(ui, &mut n.vitesse, v.to_string(), vitesse(v)); });
+                            egui::ComboBox::from_id_salt("duplex du port").width(78.0).selected_text(duplex(&n.duplex)).show_ui(ui, |ui| for v in ["auto", "full", "half"] { option(ui, &mut n.duplex, v.to_string(), duplex(v)); });
                         }).response.on_disabled_hover_text(ici); });
                         case(ui, 2, &mut |ui| { ui.add_enabled(!r.ce_pc && r.mode == "access", champ_texte(vlan).char_limit(4).desired_width(38.0)).on_disabled_hover_text(if r.ce_pc { ici } else { tr("Ce port porte plusieurs VLAN", "This port carries several VLANs") }); });
                         case(ui, 3, &mut |ui| { ui.add_enabled(!r.ce_pc, egui::Checkbox::without_text(&mut n.allume)).on_disabled_hover_text(ici); });

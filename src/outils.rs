@@ -48,7 +48,7 @@ impl App {
             let mut v = actuel.clone();
             if ui.cursor().left() > ui.max_rect().left() + 1.0 { ui.add_space(14.0); }
             ui.label(RichText::new(nom).weak());
-            ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt((&r.id, puissance)).selected_text(clair(actuel)).show_ui(ui, |ui| for x in l { ui.selectable_value(&mut v, x.clone(), clair(x)); }));
+            ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt((&r.id, puissance)).selected_text(clair(actuel)).show_ui(ui, |ui| for x in l { option(ui, &mut v, x.clone(), clair(x)); }));
             if v != *actuel {
                 let t = clair(&v);
                 if puissance { self.demander(Action::Puissance(r.id.clone(), v), f!("Régler la puissance du Wi-Fi {} sur « {t} » ? Moins de puissance réduit la portée. Courte coupure possible." => "Set the {} Wi-Fi power to \"{t}\"? Less power means less range. It may drop briefly.", r.bande)); }

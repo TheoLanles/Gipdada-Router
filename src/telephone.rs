@@ -32,7 +32,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             ui.add(champ_texte(&mut self.filtre).hint_text(tr("Nom ou numéro", "Name or number")).desired_width(220.0));
-            for (v, n) in [(Tri::Tous, tr("Tous", "All")), (Tri::Manques, tr("Manqués", "Missed")), (Tri::Recus, tr("Reçus", "Received")), (Tri::Passes, tr("Passés", "Made"))] { ui.selectable_value(&mut self.tri_appels, v, n); }
+            for (v, n) in [(Tri::Tous, tr("Tous", "All")), (Tri::Manques, tr("Manqués", "Missed")), (Tri::Recus, tr("Reçus", "Received")), (Tri::Passes, tr("Passés", "Made"))] { if choix(ui, self.tri_appels == v, true, n).clicked() { self.tri_appels = v; } }
         });
         let q = self.filtre.trim().to_lowercase();
         let chiffres: String = q.chars().filter(|c| !c.is_whitespace()).collect();
