@@ -54,7 +54,12 @@ pub fn grosse(v: &str) -> bool { saute(env!("CARGO_PKG_VERSION"), v) }
 fn saute(de: &str, a: &str) -> bool { matches!((Version::parse(de), Version::parse(a)), (Ok(d), Ok(a)) if (d.major, d.minor) != (a.major, a.minor)) }
 
 impl Maj {
-    pub fn new() -> Self { Self { etat: Suivi::Rien, pose: Pose::lire(), rx: None, cherche: None, lancee: false } }
+    pub fn new() -> Self {
+        // Essais : RESEAU_VOIR_MAJ=0.8.0 montre la bulle de mise à jour. Aucun fichier derrière : rien ne peut s'installer.
+        #[cfg(debug_assertions)]
+        if let Ok(version) = std::env::var("RESEAU_VOIR_MAJ") { return Self { etat: Suivi::Prete(Prete { version, fichier: PathBuf::new(), empreinte: String::new() }), pose: Pose::Exe { pc: false }, rx: None, cherche: Some(Instant::now()), lancee: false }; }
+        Self { etat: Suivi::Rien, pose: Pose::lire(), rx: None, cherche: None, lancee: false }
+    }
 
     pub fn encours(&self) -> bool { self.rx.is_some() }
 
