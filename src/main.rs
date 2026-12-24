@@ -1576,6 +1576,8 @@ impl App {
         let force = ui.ctx().animate_bool(egui::Id::unique("contour des appareils"), self.contour);
         let mut cadres = vec![];
         ui.push_id("appareils", |ui| outils::defilement(ui, &mini).show(ui, |ui| {
+            // Sur une borne, c'est son Wi-Fi qui est refusé ; ailleurs, c'est Internet qui est coupé.
+            let bloque_ = if self.capacites().filtre { tr("Bloqué : ce routeur lui refuse son Wi-Fi. Menu « … » pour le débloquer.", "Blocked: this router refuses it on its Wi-Fi. Use the \"…\" menu to unblock it.") } else { tr("Bloqué : ce routeur lui coupe Internet, mais il reste joignable dans la maison. Menu « … » pour le débloquer.", "Blocked: this router cuts off its Internet, but it can still be reached at home. Use the \"…\" menu to unblock it.") };
             let mut table = TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             if let Some(n) = vise { table = table.scroll_to_row(n, Some(egui::Align::Center)); }
             let vue = table
@@ -1609,7 +1611,7 @@ impl App {
                         }
                         if gerer && ui.add_enabled(libre, egui::Button::new(if c.bloque { RichText::new(tr("Débloquer…", "Unblock…")).color(vert()) } else { RichText::new(tr("Bloquer…", "Block…")).color(rouge()) })).clicked() { self.demander_blocage(c); ui.close(); }
                     }));
-                    if c.bloque { ui.label(icone(ic::CADENAS, 12.0).color(rouge())).on_hover_text(tr("Bloqué", "Blocked")); }
+                    if c.bloque { ui.label(icone(ic::CADENAS, 12.0).color(rouge())).on_hover_text(bloque_); }
                 });
                 if force > 0.0 && self.montres.contains(&c.mac) { cadres.push(r.response().rect); }
             })).inner_rect;

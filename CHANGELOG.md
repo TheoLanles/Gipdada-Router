@@ -2,11 +2,12 @@
 
 ## Non publié
 
-- Nouvel accueil : état d'Internet et débit en direct, appareils, Wi-Fi (invité et QR code), pare-feu, téléphone, et une partie « À savoir » (nouvel appareil, mise à jour, mot de passe attendu, horloge fausse, Wi-Fi sans mot de passe…).
+- Nouvel accueil : état d'Internet et débit en direct, appareils, Wi-Fi (invité et QR code), ports ouverts, pare-feu, et une partie « À savoir » (nouvel appareil, mise à jour, mot de passe attendu, horloge fausse, Wi-Fi sans mot de passe…).
 - Pages des routeurs réorganisées : chiffres clés et raccourcis dans le résumé, réglages regroupés par sujet, une ligne et une icône par réglage. Les actions d'un appareil sont dans son menu « … ».
 - Appareils et ports : plus de barre de défilement horizontale quand tout tient. Chaque colonne suit la taille de son contenu ; une IPv6 n'est coupée que si la place manque.
 - Nouvel appareil : « Voir » ouvre la liste avec un contour autour de lui, même s'il est hors ligne. Le contour part au clic suivant.
 - Pare-feu : règles personnalisées sur Livebox (IPv4 et IPv6), OpenWrt et MikroTik. L'application les liste, en ajoute, les désactive et les supprime. Sur la Livebox, le niveau « Personnalisé » se choisit aussi, avec un avertissement : la box ne suit ces règles qu'à ce niveau.
+- Appareils : au survol, le cadenas rouge dit ce que le blocage coupe (Internet ou le Wi-Fi de la borne).
 - Une icône devant chaque onglet d'un routeur.
 - Animations : une page arrive du bas ou du haut selon sa place dans le menu, et de la droite ou de la gauche selon l'onglet.
 - Couleurs : l'application reprend toujours la couleur d'accentuation de Windows, éclaircie ou assombrie si besoin pour rester lisible, et la suit quand elle change. Avant, une couleur trop sombre était remplacée par du bleu.

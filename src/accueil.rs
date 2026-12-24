@@ -184,7 +184,7 @@ impl App {
     /// Ce routeur dit-il l'état d'Internet ? Une borne seule ne le connaît pas.
     fn sait_internet(&self, i: usize) -> bool { let f = &self.fiches[i]; f.capacites().clients || est_box(&f.c.genre) || f.c.genre == "upnp" }
 
-    /// Quatre cartes cliquables : appareils, Wi-Fi, pare-feu, et téléphone ou logiciel.
+    /// Quatre cartes cliquables : appareils, Wi-Fi, ports ouverts et pare-feu.
     fn tuiles(&mut self, ui: &mut egui::Ui, i: usize, vers: &mut Option<Page>) {
         let f = &self.fiches[i];
         let vide = Etat::default();
@@ -244,32 +244,32 @@ impl App {
                     });
                 }) { *vers = Some(Page::Routeur(fw.c.id.clone(), Onglet::Wifi)); }
             }
-            2 => {
-                if !sait { if tuile(ui, ic::BOUCLIER, tr("Pare-feu", "Firewall"), tr("Sur la box", "On the main router"), encre(255), &mut |ui| ligne(ui, tr("Ajoute-la pour le voir.", "Add it to see this.").into(), None)) { *vers = Some(Page::Decouverte); } return; }
-                let ports = e.regles.iter().filter(|r| r.active).count();
-                let faible = e.parefeu.as_ref().is_some_and(|p| p.niveau4 == "Low");
-                if tuile(ui, ic::BOUCLIER, tr("Pare-feu", "Firewall"), e.parefeu.as_ref().map_or(attente, niveau), if faible { orange() } else { encre(255) }, &mut |ui| {
-                    ligne(ui, match ports { 0 => tr("Aucun port ouvert depuis Internet", "No port open from the Internet").into(), 1 => tr("1 port ouvert depuis Internet", "1 port open from the Internet").into(), n => f!("{n} ports ouverts depuis Internet" => "{n} ports open from the Internet") }, None);
-                    let seuls = e.regles.iter().filter(|r| r.active && r.origine != "webui").count();
-                    if seuls > 0 { ligne(ui, f!("dont {seuls} par des appareils (UPnP)" => "{seuls} of them by devices (UPnP)"), None); }
-                }) { *vers = Some(page(if ports > 0 || e.parefeu.is_none() { Onglet::Ports } else { Onglet::Parefeu })); }
+            // Ports à gauche, pare-feu à droite. Une box pas ajoutée, ou un routeur qui ne donne pas l'un des deux, le dit.
+            n => {
+                let ports = n == 2;
+                let (ic, t, o, su) = if ports { (ic::MONDE, tr("Ports ouverts", "Open ports"), Onglet::Ports, k.ports) } else { (ic::BOUCLIER, tr("Pare-feu", "Firewall"), Onglet::Parefeu, k.parefeu) };
+                if !sait { if tuile(ui, ic, t, tr("Sur la box", "On the main router"), encre(255), &mut |ui| ligne(ui, tr("Ajoute-la pour le voir.", "Add it to see this.").into(), None)) { *vers = Some(Page::Decouverte); } return; }
+                if !su { if tuile(ui, ic, t, tr("Pas d'ici", "Not from here"), encre(255), &mut |ui| ligne(ui, tr("L'application ne sait pas le lire sur ce routeur.", "The application cannot read it on this router.").into(), None)) { *vers = Some(page(Onglet::Resume)); } return; }
+                let clic = if ports {
+                    let actives = || e.regles.iter().filter(|r| r.active);
+                    let (total, seuls) = (actives().count(), actives().filter(|r| r.origine != "webui").count());
+                    let lu = f.lu.is_some() || total > 0;
+                    tuile(ui, ic, t, &if !lu { attente.into() } else if total == 0 { tr("Aucun", "None").into() } else { f!("{total} ouvert{}" => "{total} open{}", if langue::anglais() { "" } else { pluriel(total) }) }, encre(255), &mut |ui| if lu {
+                        ligne(ui, tr("depuis Internet", "from the Internet").into(), None);
+                        if seuls > 0 { ligne(ui, f!("dont {seuls} par des appareils (UPnP)" => "{seuls} of them by devices (UPnP)"), None); }
+                    })
+                } else {
+                    let p = e.parefeu.as_ref();
+                    tuile(ui, ic, t, p.map_or(attente, niveau), if p.is_some_and(|p| p.niveau4 == "Low") { orange() } else { encre(255) }, &mut |ui| if let Some(p) = p {
+                        ligne(ui, if p.upnp { tr("UPnP allumé", "UPnP on") } else { tr("UPnP éteint", "UPnP off") }.into(), None);
+                        let regles = e.filtres.iter().flatten().filter(|r| r.active).count();
+                        if let Some(ip) = &p.dmz { ligne(ui, f!("{ip} exposé (DMZ)" => "{ip} exposed (DMZ)"), Some(orange())); }
+                        // La Livebox n'écoute ses règles qu'au niveau « Personnalisé ».
+                        else if regles > 0 && (!k.niveaux || p.niveau4 == "Custom") { ligne(ui, f!("{regles} règle{} personnalisée{}" => "{regles} custom rule{}{}", pluriel(regles), if langue::anglais() { "" } else { pluriel(regles) }), None); }
+                    })
+                };
+                if clic { *vers = Some(page(o)); }
             }
-            _ => if let Some(t) = &e.telephone {
-                let manques: Vec<&Appel> = t.appels.iter().filter(|a| a.manque && age(&a.date).is_some_and(|n| n <= 1)).collect();
-                let hors = t.lignes.iter().any(|l| !l.numero.is_empty() && !l.marche);
-                if tuile(ui, ic::TELEPHONE, tr("Téléphone", "Telephone"), &if hors { tr("Ligne coupée", "Line down").into() } else { match manques.len() { 0 => tr("Rien de manqué", "Nothing missed").into(), n => f!("{n} manqué{}" => "{n} missed{}", if langue::anglais() { "" } else { pluriel(n) }) } }, if hors { rouge() } else if manques.is_empty() { encre(255) } else { orange() }, &mut |ui| {
-                    ligne(ui, tr("depuis hier", "since yesterday").into(), None);
-                    if let Some(a) = manques.first().copied().or(t.appels.first()) { ligne(ui, f!("Dernier : {}, {}" => "Last: {}, {}", if !a.nom.is_empty() { &a.nom } else if a.numero.is_empty() { tr("numéro masqué", "hidden number") } else { &a.numero }, a.date.split(' ').next_back().unwrap_or("")), None); }
-                }) { *vers = Some(page(Onglet::Telephone)); }
-            } else {
-                let v = e.info("Logiciel");
-                let neuve = e.maj.as_ref().map_or("", |m| m.nouvelle.as_str());
-                if tuile(ui, ic::MAJ, tr("Logiciel", "Software"), if v.is_empty() { attente } else { v }, encre(255), &mut |ui| {
-                    ligne(ui, e.info("Modèle").into(), None);
-                    if !neuve.is_empty() { ligne(ui, f!("Version {neuve} disponible" => "Version {neuve} available"), Some(orange())); }
-                    else if let Some(d) = e.maj.as_ref().map(|m| &m.derniere).filter(|d| !d.is_empty()) { ligne(ui, f!("Mis à jour le {}" => "Updated on {}", d.split(' ').next().unwrap_or("")), None); }
-                }) { *vers = Some(page(if e.maj.is_some() { Onglet::Systeme } else { Onglet::Resume })); }
-            },
         };
         if etroit { for l in [[0, 1], [2, 3]] { ui.columns(2, |c| for (n, u) in l.into_iter().zip(c) { dessiner(u, n); }); } }
         else { ui.columns(4, |c| for (n, u) in c.iter_mut().enumerate() { dessiner(u, n); }); }
