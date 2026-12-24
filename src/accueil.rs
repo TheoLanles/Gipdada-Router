@@ -21,6 +21,9 @@ fn age(d: &str) -> Option<i64> {
     Some(jour(&livebox::date(&serde_json::Value::from(iso(t))))? - jour(d)?)
 }
 
+/// Vu pour la première fois par la box aujourd'hui ou hier.
+fn nouveau(c: &Client) -> bool { age(c.detail("Première connexion")).is_some_and(|n| (0..=1).contains(&n)) }
+
 fn pluriel(n: usize) -> &'static str { if n > 1 { "s" } else { "" } }
 
 pub fn niveau(p: &Parefeu) -> &'static str {
@@ -82,7 +85,7 @@ impl App {
             }
             if e.reglages.iter().any(|r| r.id == "acces_distant" && r.valeur == Valeur::Oui(true)) { moyennes.push(Alerte { ic: ic::BOUCLIER, c: orange(), texte: tr("La page de réglage de la box est ouverte depuis Internet", "The router's settings page is open from the Internet").into(), suite: String::new(), bouton: tr("Régler", "Fix"), vers: page(Onglet::Parefeu) }); }
             if let Some((d, _)) = e.redemarrages.first().filter(|r| r.1 == "Oops" && age(&r.0).is_some_and(|n| n <= 2)) { moyennes.push(Alerte { ic: ic::MARCHE, c: orange(), texte: f!("{nom} a redémarré après un plantage" => "{nom} restarted after a crash"), suite: d.clone(), bouton: voir, vers: page(Onglet::Systeme) }); }
-            let neufs: Vec<&str> = e.clients.iter().filter(|c| age(c.detail("Première connexion")).is_some_and(|n| (0..=1).contains(&n))).map(|c| if c.nom.is_empty() { c.mac.as_str() } else { &c.nom }).collect();
+            let neufs: Vec<&str> = e.clients.iter().filter(|c| nouveau(c)).map(|c| if c.nom.is_empty() { c.mac.as_str() } else { &c.nom }).collect();
             if !neufs.is_empty() {
                 let (n, montres) = (neufs.len(), neufs.iter().take(4).copied().collect::<Vec<_>>().join(", "));
                 infos.push(Alerte { ic: ic::APPAREILS, c: accent(), texte: if n > 1 { f!("{n} nouveaux appareils sur le réseau" => "{n} new devices on the network") } else { tr("Nouvel appareil sur le réseau", "New device on the network").into() }, suite: if n > 4 { format!("{montres}…") } else { montres }, bouton: voir, vers: page(Onglet::Appareils) });
@@ -106,7 +109,7 @@ impl App {
             }));
             return;
         }
-        let mut vers = None;
+        let (mut vers, mut neufs) = (None, vec![]);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // La vraie box d'abord ; sans elle, ce que les autres routeurs savent.
             let boite = self.internet_n().or_else(|| self.boite_n());
@@ -115,10 +118,12 @@ impl App {
                 self.internet(ui, i, &mut vers);
                 self.tuiles(ui, i, &mut vers);
             }
-            self.a_savoir(ui, boite, &mut vers);
+            if self.a_savoir(ui, boite, &mut vers) { neufs = boite.and_then(|i| self.fiches[i].etat.as_ref()).map_or(vec![], |e| e.clients.iter().filter(|c| nouveau(c)).map(|c| c.mac.clone()).collect()); }
             self.mes_routeurs(ui, &mut vers);
         });
         if let Some(p) = vers { self.aller(p); }
+        // « Voir » les nouveaux appareils : la liste s'ouvre avec un contour autour d'eux.
+        if !neufs.is_empty() { (self.montres, self.contour, self.viser, self.en_carte) = (neufs, true, true, false); }
     }
 
     /// Bandeau du haut : Internet marche ou non, par qui, et le trafic en direct.
@@ -275,20 +280,23 @@ impl App {
         if let Some((id, cle)) = qr { *vers = None; self.aller(Page::Routeur(id, Onglet::Wifi)); self.qr = Some(cle); }
     }
 
-    fn a_savoir(&self, ui: &mut egui::Ui, boite: Option<usize>, vers: &mut Option<Page>) {
+    /// Vrai si on vient de demander à voir les nouveaux appareils.
+    fn a_savoir(&self, ui: &mut egui::Ui, boite: Option<usize>, vers: &mut Option<Page>) -> bool {
         let l = self.alertes(boite);
         // Rien de lu encore : on ne peut pas dire que tout va bien.
-        if l.is_empty() && !self.fiches.iter().any(|f| f.lu.is_some()) { return; }
+        if l.is_empty() && !self.fiches.iter().any(|f| f.lu.is_some()) { return false; }
         groupe(ui, tr("À savoir", "Good to know"), |ui| {
-            if l.is_empty() { rangee(ui, ic::BIEN, tr("Tout va bien", "All good"), tr("Aucun problème vu sur tes routeurs.", "No problem seen on your routers."), |ui| point(ui, vert())); return; }
+            if l.is_empty() { rangee(ui, ic::BIEN, tr("Tout va bien", "All good"), tr("Aucun problème vu sur tes routeurs.", "No problem seen on your routers."), |ui| point(ui, vert())); return false; }
             let id = egui::Id::unique("toutes les alertes");
             let tout = ui.data(|d| d.get_temp(id)).unwrap_or(false);
             const MAX: usize = 4;
+            let mut neufs = false;
             for a in l.iter().take(if tout { usize::MAX } else { MAX }) {
-                carte_alerte(ui, a, vers);
+                neufs |= carte_alerte(ui, a, vers) && matches!(a.vers, Page::Routeur(_, Onglet::Appareils));
             }
             if l.len() > MAX && ui.link(if tout { tr("Montrer moins", "Show less").into() } else { f!("Voir les {} autres" => "Show {} more", l.len() - MAX) }).clicked() { ui.data_mut(|d| d.insert_temp(id, !tout)); }
-        });
+            neufs
+        })
     }
 
     fn mes_routeurs(&mut self, ui: &mut egui::Ui, vers: &mut Option<Page>) {
@@ -354,13 +362,15 @@ impl App {
     }
 }
 
-fn carte_alerte(ui: &mut egui::Ui, a: &Alerte, vers: &mut Option<Page>) {
+fn carte_alerte(ui: &mut egui::Ui, a: &Alerte, vers: &mut Option<Page>) -> bool {
     // Teinte légère, comme les bandeaux d'information de Windows.
     let debut = ui.painter().add(egui::Shape::Noop);
     let haut = ui.cursor().top();
-    rangee_coloree(ui, a.ic, a.c, &a.texte, &a.suite, |ui| if ui.button(a.bouton).clicked() { *vers = Some(a.vers.clone()); });
+    let clic = rangee_coloree(ui, a.ic, a.c, &a.texte, &a.suite, |ui| ui.button(a.bouton).clicked());
+    if clic { *vers = Some(a.vers.clone()); }
     let r = egui::Rect::from_min_max(egui::pos2(ui.min_rect().left(), haut), egui::pos2(ui.min_rect().right(), ui.min_rect().bottom()));
     ui.painter().set(debut, egui::Shape::rect_filled(r, 6, a.c.gamma_multiply(0.07)));
+    clic
 }
 
 #[cfg(test)]

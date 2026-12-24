@@ -660,6 +660,11 @@ struct App {
     qr: Option<String>,
     /// Onglet Appareils : carte au lieu de la liste.
     en_carte: bool,
+    /// Appareils (MAC) que « Voir » vient de montrer : dans la liste même hors ligne, jusqu'au changement de page.
+    montres: Vec<String>,
+    /// Contour autour d'eux, jusqu'au prochain clic ; et liste à faire défiler jusqu'à eux.
+    contour: bool,
+    viser: bool,
     /// Image du QR code enregistrée, ou l'erreur.
     qr_image: Option<Res<PathBuf>>,
     hors_ligne: bool,
@@ -703,7 +708,7 @@ impl App {
         let mut a = Self { fiches, page: Page::Accueil, avant: vec![], apres: vec![], recherche: Default::default(), ajout: String::new(), ajout_rx: None, ajout_erreur: None, retrait: None, tenu: None, mica: false, transparent: transparence(), theme: None, fond_attendu: false, fenetre, barre: Default::default(), problemes: false, telecharge: None, page_rx: None, sans_page: None,
             #[cfg(debug_assertions)]
             gestes: 0,
-            filtre: String::new(), tri_appels: Default::default(), demande: None, detail: None, renommer: None, avance: Default::default(), noms: lire_noms(), maj: maj::Maj::new(), qr: None, en_carte: false, qr_image: None, hors_ligne: reglages.hors_ligne, reglages, dmz: String::new(), reserve: Default::default(),
+            filtre: String::new(), tri_appels: Default::default(), montres: vec![], contour: false, viser: false, demande: None, detail: None, renommer: None, avance: Default::default(), noms: lire_noms(), maj: maj::Maj::new(), qr: None, en_carte: false, qr_image: None, hors_ligne: reglages.hors_ligne, reglages, dmz: String::new(), reserve: Default::default(),
             regle: NouvelleRegle { proto: "TCP".into(), ..Default::default() },
             modifiee: None,
             ouverture: Ouverture::default(),
@@ -729,7 +734,7 @@ impl App {
     fn reculer(&mut self) { if let Some(p) = self.avant.pop() { self.apres.push(std::mem::replace(&mut self.page, p)); self.page_ouverte(); } }
     fn avancer(&mut self) { if let Some(p) = self.apres.pop() { self.avant.push(std::mem::replace(&mut self.page, p)); self.page_ouverte(); } }
 
-    fn page_ouverte(&mut self) { self.filtre.clear(); self.telecharge = None; self.qr = None; self.qr_image = None; }
+    fn page_ouverte(&mut self) { self.filtre.clear(); self.telecharge = None; self.qr = None; self.qr_image = None; self.montres.clear(); self.contour = false; }
 
     /// Boutons latéraux de la souris, ou Alt + flèches. Une fenêtre ouverte se ferme d'abord.
     fn historique(&mut self, ctx: &egui::Context) {
@@ -1550,7 +1555,7 @@ impl App {
     fn appareils(&mut self, ui: &mut egui::Ui) {
         self.recherche_appareil(ui);
         let q = self.filtre.to_lowercase();
-        let mut l: Vec<Client> = self.clients_de(self.courant()).into_iter().filter(|c| (c.actif || self.hors_ligne || (c.bloque && self.capacites().filtre)) && (q.is_empty() || format!("{} {} {}", c.nom, c.ip, c.mac).to_lowercase().contains(&q))).collect();
+        let mut l: Vec<Client> = self.clients_de(self.courant()).into_iter().filter(|c| (c.actif || self.hors_ligne || self.montres.contains(&c.mac) || (c.bloque && self.capacites().filtre)) && (q.is_empty() || format!("{} {} {}", c.nom, c.ip, c.mac).to_lowercase().contains(&q))).collect();
         l.sort_by_key(|c| c.ip.parse::<std::net::Ipv4Addr>().map_or(u32::MAX, u32::from));
         let k = self.capacites();
         let gerer = (k.clients && k.blocage) || k.filtre;
@@ -1560,7 +1565,13 @@ impl App {
         let lien_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()));
         let boutons = 116.0;
         let l_col = outils::etaler(ui, ui.available_width(), &[noms_l.clamp(110.0, 200.0), ip_l.max(100.0), 145.0, lien_l.max(60.0), 65.0, boutons], &[4.0, 1.0, 1.0, 1.0, 1.0, 0.0]);
-        ui.push_id("appareils", |ui| egui::ScrollArea::horizontal().show(ui, |ui| TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+        let vise = l.iter().position(|c| self.montres.contains(&c.mac)).filter(|_| std::mem::take(&mut self.viser));
+        let force = ui.ctx().animate_bool(egui::Id::unique("contour des appareils"), self.contour);
+        let mut cadres = vec![];
+        ui.push_id("appareils", |ui| egui::ScrollArea::horizontal().show(ui, |ui| {
+            let mut table = TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center));
+            if let Some(n) = vise { table = table.scroll_to_row(n, Some(egui::Align::Center)); }
+            let vue = table
             .column(Column::exact(l_col[0]).clip(true)).column(Column::exact(l_col[1])).column(Column::exact(l_col[2]))
             .column(Column::exact(l_col[3])).column(Column::exact(l_col[4])).column(Column::exact(l_col[5]))
             .header(25.0, |mut h| for t in [tr("Nom", "Name"), tr("Adresse IP", "IP address"), tr("Adresse MAC", "MAC address"), tr("Liaison", "Link"), "Signal", ""] { h.col(|ui| { ui.strong(t); }); })
@@ -1593,7 +1604,14 @@ impl App {
                     }));
                     if c.bloque { ui.label(icone(ic::CADENAS, 12.0).color(rouge())).on_hover_text(tr("Bloqué", "Blocked")); }
                 });
-            }))));
+                if force > 0.0 && self.montres.contains(&c.mac) { cadres.push(r.response().rect); }
+            })).inner_rect;
+            let vue = vue.intersect(ui.clip_rect());
+            let p = ui.painter().with_clip_rect(vue);
+            for r in cadres { p.rect_stroke(egui::Rect::from_x_y_ranges(vue.x_range(), r.y_range()), 5, egui::Stroke::new(2.0_f32, accent().gamma_multiply(force)), egui::StrokeKind::Inside); }
+        }));
+        // Après le dessin : ce clic a quand même servi au bouton qui était dessous.
+        if ui.input(|i| i.pointer.any_click()) { self.contour = false; }
     }
 
     fn capacites(&self) -> Capacites { self.fiches[self.courant()].capacites() }

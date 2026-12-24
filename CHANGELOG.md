@@ -4,6 +4,7 @@
 
 - Nouvel accueil : état d'Internet et débit en direct, appareils, Wi-Fi (invité et QR code), pare-feu, téléphone, et une partie « À savoir » (nouvel appareil, mise à jour, mot de passe attendu, horloge fausse, Wi-Fi sans mot de passe…).
 - Pages des routeurs réorganisées : chiffres clés et raccourcis dans le résumé, réglages regroupés par sujet, une ligne et une icône par réglage. Les actions d'un appareil sont dans son menu « … ».
+- Nouvel appareil : « Voir » ouvre la liste avec un contour autour de lui, même s'il est hors ligne. Le contour part au clic suivant.
 - Une icône devant chaque onglet d'un routeur.
 - Animations : une page arrive du bas ou du haut selon sa place dans le menu, et de la droite ou de la gauche selon l'onglet.
 - Couleurs : l'application reprend toujours la couleur d'accentuation de Windows, éclaircie ou assombrie si besoin pour rester lisible, et la suit quand elle change. Avant, une couleur trop sombre était remplacée par du bleu.
