@@ -37,10 +37,17 @@ fn prise(ui: &egui::Ui, min: &[f32]) -> f32 {
 /// Défilement horizontal, seulement si les colonnes ne tiennent pas dans la page.
 pub fn defilement(ui: &egui::Ui, min: &[f32]) -> egui::ScrollArea { egui::ScrollArea::new([prise(ui, min) > ui.available_width(), false]) }
 
-/// La première colonne montre tout son texte si la place le permet, sinon elle se serre jusqu'à `mini` avant que la page ne défile.
-pub fn serrer(ui: &egui::Ui, min: &mut [f32], mini: f32) {
+/// Cette colonne montre tout son texte si la place le permet, sinon elle se serre jusqu'à `mini` avant que la page ne défile.
+pub fn serrer(ui: &egui::Ui, min: &mut [f32], n: usize, mini: f32) {
     let trop = prise(ui, min) - ui.available_width();
-    if trop > 0.0 { min[0] = (min[0] - trop).max(mini).min(min[0]); }
+    if trop > 0.0 { min[n] = (min[n] - trop).max(mini).min(min[n]); }
+}
+
+/// Place en trop partagée selon la taille de chaque colonne : l'écart entre elles reste régulier. La dernière (les boutons) garde sa largeur.
+pub fn repartir(ui: &egui::Ui, min: &[f32]) -> Vec<f32> {
+    let mut poids = min.to_vec();
+    if let Some(p) = poids.last_mut() { *p = 0.0; }
+    etaler(ui, ui.available_width(), min, &poids)
 }
 
 /// Largeurs de colonnes qui remplissent toute la page : la place en trop est partagée selon `poids`.

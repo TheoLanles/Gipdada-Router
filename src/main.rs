@@ -1561,13 +1561,14 @@ impl App {
         let gerer = (k.clients && k.blocage) || k.filtre;
         let libre = self.fiches[self.courant()].libre();
         let noms_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.nom.as_str())) + 24.0;
-        // La colonne suit les IPv4. Une IPv6, bien plus longue, est coupée : elle s'affiche entière au survol.
-        let ip_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()).filter(|x| !x.contains(':')));
-        let lien_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()));
+        let ip_l = |v6: bool| largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()).filter(|x| v6 || !x.contains(':'))).max(90.0);
+        let lien_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()).chain([tr("Liaison", "Link")]));
         let boutons = if l.iter().any(|c| c.bloque) { 136.0 } else { 116.0 };
-        let mut mini = [noms_l.clamp(110.0, 280.0), ip_l.max(100.0), 145.0, lien_l.max(60.0), 65.0, boutons];
-        outils::serrer(ui, &mut mini, 110.0);
-        let l_col = outils::etaler(ui, ui.available_width(), &mini, &[3.0, 0.5, 0.5, 1.0, 1.0, 0.0]);
+        let mut mini = [noms_l.clamp(110.0, 280.0), ip_l(true), 145.0, lien_l, 60.0, boutons];
+        // Pas assez de place : une IPv6 est coupée d'abord (entière au survol), puis les noms.
+        outils::serrer(ui, &mut mini, 1, ip_l(false));
+        outils::serrer(ui, &mut mini, 0, 110.0);
+        let l_col = outils::repartir(ui, &mini);
         let vise = l.iter().position(|c| self.montres.contains(&c.mac)).filter(|_| std::mem::take(&mut self.viser));
         let force = ui.ctx().animate_bool(egui::Id::unique("contour des appareils"), self.contour);
         let mut cadres = vec![];
@@ -1653,8 +1654,8 @@ impl App {
         let dest_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|r| r.dest.as_str()));
         // Les mêmes largeurs en modification : rien ne bouge quand une ligne devient des champs.
         let mut mini = [noms_l.clamp(110.0, 240.0), 60.0, 88.0, ext_l.max(90.0), dest_l.max(170.0), 270.0];
-        outils::serrer(ui, &mut mini, 110.0);
-        let c = outils::etaler(ui, ui.available_width(), &mini, &[4.0, 1.0, 1.0, 1.0, 2.0, 0.0]);
+        outils::serrer(ui, &mut mini, 0, 110.0);
+        let c = outils::repartir(ui, &mini);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(titre(tr("Ports ouverts depuis Internet", "Ports open from the Internet")));
