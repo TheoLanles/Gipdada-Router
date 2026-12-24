@@ -506,12 +506,14 @@ pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: i
     let place = ui.available_rect_before_wrap();
     let zone = place.translate(if cote { vec2(ecart, 0.0) } else { vec2(0.0, ecart) });
     // Chaque page garde son propre défilement.
-    ui.scope_builder(UiBuilder::new().scope_id(cle).max_rect(zone), |ui| {
-        // En route, la page ne déborde ni sur le menu ni sur les onglets.
-        if t < 1.0 { ui.set_clip_rect(ui.clip_rect().intersect(place.expand2(vec2(MARGE, 0.0)))); }
-        ui.multiply_opacity(1.0 - voile);
-        f(ui)
-    }).inner
+    let mut page = ui.new_child(UiBuilder::new().scope_id(cle).max_rect(zone));
+    // En route, la page ne déborde ni sur le menu ni sur les onglets.
+    if t < 1.0 { page.set_clip_rect(page.clip_rect().intersect(place.expand2(vec2(MARGE, 0.0)))); }
+    page.multiply_opacity(1.0 - voile);
+    let r = f(&mut page);
+    // Seule la place à l'arrivée compte : sinon le cadre autour s'étire avec la page en mouvement, et ses coins ronds sortent de l'écran.
+    ui.advance_cursor_after_rect(place);
+    r
 }
 
 /// Onglets (icône, nom) soulignés, à la manière des applis Windows 11. Renvoie celui sur lequel on vient de cliquer.
@@ -612,6 +614,22 @@ mod tests {
         }
         let v = lisible_sur(Color32::from_rgb(77, 56, 122), Color32::from_gray(50), true);
         assert!(v.b() > v.r() && v.r() > v.g(), "{v:?}");
+    }
+
+    /// Un contenu qui arrive de la gauche ou du haut n'agrandit pas le cadre de la page.
+    #[test]
+    fn le_cadre_ne_bouge_pas() {
+        for cote in [true, false] {
+            let ctx = egui::Context::default();
+            let mut cadres = vec![];
+            for (n, rang) in [(0, 5), (1, 5), (2, 1), (3, 1)] {
+                let entree_ = egui::RawInput { time: Some(n as f64 * 0.02), screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))), ..Default::default() };
+                let mut o = ctx.run_ui(entree_, |ui| { let r = egui::Frame::new().inner_margin(20.0).show(ui, |ui| entree(ui, "essai", rang, rang, cote, |ui| { ui.label("x"); ui.min_rect().min })); cadres.push((r.response.rect, r.inner)); });
+                o.textures_delta.clear();
+            }
+            assert!(cadres.iter().all(|c| c.0 == cadres[0].0), "{cadres:?}");
+            if animations() { assert!(cadres[2].1 != cadres[0].1, "le contenu doit bouger : {cadres:?}"); }
+        }
     }
 
     #[test]

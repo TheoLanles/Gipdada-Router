@@ -2,7 +2,7 @@
 
 ## Non publié
 
-- Corrigé : en passant à un onglet voisin, les coins arrondis des cartes devenaient carrés un court instant.
+- Corrigé : en changeant d'onglet ou de page, les coins arrondis de la page et des cartes devenaient carrés un court instant.
 - Résumé : « Ouvrir un port » a l'icône des ports, et non plus celle du pare-feu.
 
 ## 0.8.0
