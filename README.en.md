@@ -24,11 +24,13 @@ The application is written in [Rust](https://www.rust-lang.org): a lightweight n
 
 ## Interface
 
-The application follows the style of the Windows 11 interface: Mica and Mica Alt effects, system icons and fonts, Windows accent colour, light and dark themes. A plain background without transparency is also available. The interface is available in English and French.
+The application follows the style of the Windows 11 interface: Mica and Mica Alt effects, system icons and fonts, Windows accent colour, light and dark themes. A plain background without transparency is also available; it is used automatically when transparency effects are turned off in Windows. The interface is available in English and French.
 
 The screenshots below show a fictitious network.
 
 **Home**
+
+Internet status, key figures and anything that needs attention, without opening the router pages.
 
 ![Home page](docs/accueil-en.png)
 
@@ -36,13 +38,21 @@ The screenshots below show a fictitious network.
 
 ![Network map](docs/carte-en.png)
 
-**Port configuration**
+**Wi-Fi: QR code, password, guest network, bands and channels**
+
+![Wi-Fi page](docs/wifi-en.png)
+
+**Ports open from the Internet**
 
 ![Port configuration](docs/ports-en.png)
 
-**Router summary: Wi-Fi standards and Ethernet port traffic**
+**Router summary: key figures, update and Ethernet port traffic**
 
 ![Router summary](docs/resume-en.png)
+
+**3Com switch ports: status, VLAN, traffic and settings**
+
+![Switch ports](docs/switch-en.png)
 
 **Livebox call log**
 

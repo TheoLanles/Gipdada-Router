@@ -2,6 +2,10 @@
 
 ## Non publié
 
+- Nouvel accueil : état d'Internet et débit en direct, appareils, Wi-Fi (invité et QR code), pare-feu, téléphone, et une partie « À savoir » (nouvel appareil, mise à jour, mot de passe attendu, horloge fausse, Wi-Fi sans mot de passe…).
+- Pages des routeurs réorganisées : chiffres clés et raccourcis dans le résumé, réglages regroupés par sujet, une ligne et une icône par réglage. Les actions d'un appareil sont dans son menu « … ».
+- Animations : une page arrive du bas ou du haut selon sa place dans le menu, et de la droite ou de la gauche selon l'onglet.
+- Fond de la fenêtre : si les effets de transparence sont désactivés dans Windows, l'application passe en fond simple et le réglage est grisé. Le choix revient quand ils sont réactivés.
 - Switchs 3Com : avec le compte du switch, l'application allume ou éteint un port, change son nom, sa vitesse et son VLAN, et redémarre le switch. Elle essaie SSH, puis Telnet. Le port par lequel passe le PC est protégé.
 - Accueil : les trois cartes du haut suivent la vraie box Internet, reconnue par la route de sortie du PC. Sans elle, elles montrent ce que savent les autres routeurs.
 - Corrigé : une lecture coupée en route n'efface plus la liste des appareils déjà connus.

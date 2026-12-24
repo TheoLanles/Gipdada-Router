@@ -54,25 +54,28 @@ fn clair(id: &str, v: &str) -> String {
     }
 }
 
+/// Ce routeur a-t-il des réglages simples pour cette page ?
+pub fn present(e: &Etat, page: Onglet) -> bool { e.reglages.iter().any(|r| fiche(&r.id).page == page) }
+
+/// Icône d'un réglage simple.
+fn icone_de(id: &str) -> &'static str {
+    match id.split(':').next().unwrap_or("") {
+        "wps" => ic::LIEN, "chiffrement" | "isolation" | "ecran_cle" => ic::CADENAS, "itinerance" => ic::WIFI, "pays" | "acces_distant" | "dns" => ic::MONDE, "ntp" => ic::HORLOGE,
+        "sauvegarde_auto" | "sauvegarde_pc" => ic::SAUVER, "restaurer" => ic::REPRENDRE, "journal_pc" => ic::JOURNAL, "voyant_orange" | "voyant_blanc" => ic::LUMIERE, "acceleration" | "qos" | "qos_mode" => ic::ANALYSE, _ => ic::REGLAGES,
+    }
+}
+
 impl App {
-    /// Réglages simples de cette page. Rien si le routeur n'en annonce pas.
+    /// Réglages simples de cette page, une ligne chacun. Rien si le routeur n'en annonce pas.
     pub fn reglages_simples(&mut self, ui: &mut egui::Ui, e: &Etat, page: Onglet) {
-        let l: Vec<&Reglage> = e.reglages.iter().filter(|r| fiche(&r.id).page == page).collect();
-        if l.is_empty() { return; }
         let libre = self.fiches[self.courant()].libre();
-        carte(ui, |ui| {
-            ui.label(titre(tr("Autres réglages", "Other settings")));
-            for r in l {
+        {
+            for r in e.reglages.iter().filter(|r| fiche(&r.id).page == page) {
                 let t = fiche(&r.id);
-                let nom = if r.sur.is_empty() { t.nom.trim_end_matches('…').to_string() } else { format!("{} ({})", t.nom, champ(&r.sur)) };
+                let nom = if r.sur.is_empty() { t.nom.trim_end_matches('…').to_string() } else { format!("{} ({})", t.nom, accueil::bande(&champ(&r.sur))) };
                 let mut demande: Option<(Valeur, String)> = None;
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_max_width((ui.available_width() - 300.0).max(180.0));
-                        ui.label(&nom);
-                        if !t.aide.is_empty() { ui.label(RichText::new(t.aide).weak().small()); }
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &r.valeur {
+                ui.push_id(&r.id, |ui| {
+                    rangee(ui, icone_de(&r.id), &nom, t.aide, |ui| match &r.valeur {
                         Valeur::Oui(on) => if bascule(ui, *on, libre) {
                             demande = Some((Valeur::Oui(!on), if *on { f!("Désactiver « {nom} » ? {}" => "Turn off \"{nom}\"? {}", t.non) } else { f!("Activer « {nom} » ? {}" => "Turn on \"{nom}\"? {}", t.oui) }));
                         },
@@ -96,7 +99,7 @@ impl App {
                 });
                 if let Some((v, q)) = demande { self.demander(Action::Regler(r.id.clone(), v), q.trim().to_string()); }
             }
-        });
+        }
     }
 
     /// Logiciel du routeur : version, dates, recherche et installation d'une mise à jour.
@@ -136,8 +139,7 @@ impl App {
     /// Tout ce que le routeur dit d'autre, fermé au départ : le résumé reste court.
     pub fn toutes_les_infos(&mut self, ui: &mut egui::Ui, e: &Etat) {
         if e.plus.is_empty() { return; }
-        ui.add_space(8.0);
-        carte(ui, |ui| egui::CollapsingHeader::new(titre(tr("Toutes les informations", "All information"))).id_salt("toutes les infos").show_unindented(ui, |ui| {
+        groupe(ui, "", |ui| carte(ui, |ui| egui::CollapsingHeader::new(titre(tr("Toutes les informations", "All information"))).id_salt("toutes les infos").show_unindented(ui, |ui| {
             let deux = ui.available_width() > 860.0 && e.plus.len() > 6;
             let moitie = if deux { e.plus.len().div_ceil(2) } else { e.plus.len() };
             ui.columns(if deux { 2 } else { 1 }, |c| for (i, l) in e.plus.chunks(moitie).enumerate() {
@@ -148,13 +150,13 @@ impl App {
                     ui.end_row();
                 });
             });
-        }));
+        })));
     }
 
     /// Ouvertures IPv6, sous les ports : chaque appareil a sa propre adresse, il n'y a rien à rediriger.
     pub fn ouvertures(&mut self, ui: &mut egui::Ui, e: &Etat, libre: bool) {
         let Some(l) = &e.ouvertures else { return };
-        egui::CollapsingHeader::new(f!("Ouvertures IPv6 ({})" => "IPv6 openings ({})", l.len())).id_salt("ouvertures").show_unindented(ui, |ui| {
+        carte(ui, |ui| egui::CollapsingHeader::new(f!("Ouvertures IPv6 ({})" => "IPv6 openings ({})", l.len())).id_salt("ouvertures").show_unindented(ui, |ui| {
             ui.label(RichText::new(tr("Laisse Internet joindre un port d'un appareil par son adresse IPv6.", "Lets the Internet reach a device's port through its IPv6 address.")).weak());
             for o in l { ui.horizontal(|ui| {
                 point(ui, if o.active { vert() } else { encre(160) });
@@ -179,7 +181,7 @@ impl App {
                 if let Some(x) = x { b.on_disabled_hover_text(x); }
             });
             if let Some(o) = ajouter { self.demander(Action::AjouterOuverture(o.clone()), f!("Laisser tout Internet joindre {} sur le port {} ({}) ?" => "Let the whole Internet reach {} on port {} ({})?", o.ip, o.port, o.proto)); }
-        });
+        }));
     }
 }
 

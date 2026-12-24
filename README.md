@@ -24,11 +24,13 @@ L'application est écrite en [Rust](https://www.rust-lang.org/fr) : un programme
 
 ## Interface
 
-L'application reprend le style de l'interface de Windows 11 : effets Mica et Mica Alt, icônes et polices du système, couleur d'accentuation de Windows, thèmes clair et sombre. Un fond uni sans transparence est également proposé. L'interface est disponible en français et en anglais.
+L'application reprend le style de l'interface de Windows 11 : effets Mica et Mica Alt, icônes et polices du système, couleur d'accentuation de Windows, thèmes clair et sombre. Un fond uni sans transparence est également proposé ; il est utilisé d'office si les effets de transparence sont désactivés dans Windows. L'interface est disponible en français et en anglais.
 
 Les captures ci-dessous présentent un réseau fictif.
 
 **Accueil**
+
+L'état d'Internet, les chiffres utiles et ce qui demande une action, sans ouvrir les pages des routeurs.
 
 ![Page d'accueil](docs/accueil-fr.png)
 
@@ -36,13 +38,21 @@ Les captures ci-dessous présentent un réseau fictif.
 
 ![Cartographie du réseau](docs/carte-fr.png)
 
-**Configuration des ports**
+**Wi-Fi : QR code, mot de passe, réseau invité, bandes et canaux**
+
+![Page Wi-Fi](docs/wifi-fr.png)
+
+**Ports ouverts depuis Internet**
 
 ![Configuration des ports](docs/ports-fr.png)
 
-**Résumé d'un routeur : normes Wi-Fi et débit des ports Ethernet**
+**Résumé d'un routeur : chiffres clés, mise à jour et débit des ports Ethernet**
 
 ![Résumé d'un routeur](docs/resume-fr.png)
+
+**Ports d'un switch 3Com : état, VLAN, trafic et réglages**
+
+![Ports d'un switch](docs/switch-fr.png)
 
 **Journal des appels de la Livebox**
 

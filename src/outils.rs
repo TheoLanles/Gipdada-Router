@@ -46,7 +46,7 @@ impl App {
             // Un nombre seul : des dBm pour la puissance, des MHz pour la largeur.
             let clair = |v: &str| match v.parse::<i32>() { Ok(n) if n > 0 => format!("{n} {}", if !puissance { "MHz" } else if pourcent { "%" } else { "dBm" }), _ => valeur(v).replace("MHz", " MHz").replace("  ", " ") };
             let mut v = actuel.clone();
-            ui.add_space(10.0);
+            if ui.cursor().left() > ui.max_rect().left() + 1.0 { ui.add_space(14.0); }
             ui.label(RichText::new(nom).weak());
             ui.add_enabled_ui(libre, |ui| egui::ComboBox::from_id_salt((&r.id, puissance)).selected_text(clair(actuel)).show_ui(ui, |ui| for x in l { ui.selectable_value(&mut v, x.clone(), clair(x)); }));
             if v != *actuel {
@@ -57,43 +57,22 @@ impl App {
         }
     }
 
-    /// Dans le résumé : normes Wi-Fi et prises réseau, avec leur débit en direct.
+    /// Dans le résumé : prises réseau, avec leur débit en direct.
     pub fn materiel(&mut self, ui: &mut egui::Ui, e: &Etat) {
         if !self.capacites().local { return; }
         let faible = |t: &str| RichText::new(t).weak();
-        let radios: Vec<(&Radio, Vec<&str>)> = e.radios.iter().map(|r| (r, normes(&r.normes))).filter(|x| !x.1.is_empty()).collect();
-        if !e.radios.is_empty() {
-            ui.add_space(12.0);
-            carte(ui, |ui| {
-                ui.label(titre(tr("Normes Wi-Fi", "Wi-Fi standards")));
-                if radios.is_empty() { ui.label(faible(tr("Ce routeur ne dit pas quelles normes il accepte.", "This router does not say which standards it supports."))); return; }
-                egui::Grid::new("normes").num_columns(4).spacing([28.0, 5.0]).show(ui, |ui| for (r, l) in &radios {
-                    ui.label(champ(&r.bande.replace("GHz", " GHz").replace('.', if langue::anglais() { "." } else { "," })));
-                    ui.strong(generation(l, &r.bande));
-                    ui.label(faible(&format!("802.11 {}", l.join("/"))));
-                    ui.label(faible(&if r.debit > 0 { f!("jusqu'à {}" => "up to {}", debit(r.debit)) } else { String::new() }));
-                    ui.end_row();
-                });
-            });
-        }
         let a_regler = self.carte_switch(ui, e);
-        ui.add_space(8.0);
-        carte(ui, |ui| {
-            ui.label(titre(tr("Ports Ethernet", "Ethernet ports")));
+        groupe(ui, tr("Ports Ethernet", "Ethernet ports"), |ui| carte(ui, |ui| {
             if e.prises.is_empty() { ui.label(faible(tr("Ce routeur ne donne pas le débit de ses ports.", "This router does not give the speed of its ports."))); return; }
             let i = self.courant();
-            let f = &mut self.fiches[i];
-            // Fenêtre à l'arrière-plan : le routeur n'est pas dérangé.
-            if ui.input(|i| i.viewport().focused != Some(false)) || cfg!(debug_assertions) && std::env::var_os("RESEAU_GESTES").is_some() {
-                f.suivre_debit();
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-            }
+            self.suivre_ports(ui, i);
+            let f = &self.fiches[i];
             if a_regler { self.ports_switch(ui, e); return; }
             let frais = f.debits.releve.as_ref().is_some_and(|r| r.0.elapsed() < f.rythme() * 3);
             let l = etaler(ui, ui.available_width(), &[80.0, 120.0, 90.0, 110.0, 110.0, 90.0, 90.0], &[1.0; 7]);
             egui::Grid::new("ports_ethernet").num_columns(7).spacing([ui.spacing().item_spacing.x, 5.0]).show(ui, |ui| {
                 let case = |ui: &mut egui::Ui, i: usize, t: RichText| { ui.horizontal(|ui| { ui.set_min_width(l[i]); ui.label(t); }); };
-                for (i, t) in ["Port", tr("Branché à", "Linked at"), tr("Débit max", "Max speed"), tr("Reçoit", "Receiving"), tr("Envoie", "Sending"), tr("Total reçu", "Total received"), tr("Total envoyé", "Total sent")].into_iter().enumerate() { case(ui, i, RichText::new(t).strong()); }
+                for (i, t) in ["Port", tr("Branché à", "Linked at"), tr("Débit max", "Max speed"), tr("Reçoit", "Receiving"), tr("Envoie", "Sending"), tr("Total reçu", "Total received"), tr("Total envoyé", "Total sent")].into_iter().enumerate() { case(ui, i, RichText::new(t).small().weak()); }
                 ui.end_row();
                 for p in &e.prises {
                     ui.horizontal(|ui| { ui.set_min_width(l[0]); point(ui, if p.branchee { vert() } else { encre(160) }); ui.label(&p.nom); });
@@ -107,8 +86,8 @@ impl App {
                     ui.end_row();
                 }
             });
-            ui.label(faible(tr("Trafic vu du routeur, port par port. Les totaux repartent parfois de zéro.", "Traffic as seen by the router, port by port. Totals sometimes restart from zero.")));
-        });
+            ui.label(faible(tr("Trafic vu du routeur, port par port. Les totaux repartent parfois de zéro.", "Traffic as seen by the router, port by port. Totals sometimes restart from zero.")).small());
+        }));
     }
 
     /// Réseaux Wi-Fi autour du routeur, cherchés sur demande.
@@ -142,42 +121,34 @@ impl App {
 
     pub fn outils(&mut self, ui: &mut egui::Ui, e: &Etat, libre: bool) {
         let k = self.capacites();
-        let droite = || egui::Layout::right_to_left(egui::Align::Center);
-        if k.nommer || k.reconnecter || e.voyants.is_some() || e.decalage.is_some() {
-            carte(ui, |ui| {
-                ui.label(titre(tr("Routeur", "Router")));
-                if k.nommer {
-                    let nom = e.infos.iter().find(|i| i.0 == "Nom").map(|i| i.1.clone()).unwrap_or_default();
-                    let id = self.fiches[self.courant()].c.id.clone();
-                    if self.avance.nom.as_ref().is_none_or(|n| n.0 != id) { self.avance.nom = Some((id, nom.clone())); }
-                    let Some((_, saisi)) = &mut self.avance.nom else { return };
-                    let mut change = None;
-                    ui.horizontal(|ui| {
-                        ui.label(tr("Nom", "Name"));
-                        ui.add(champ_texte(saisi).desired_width(220.0));
-                        let n = saisi.trim().to_string();
-                        if ui.add_enabled(libre && !n.is_empty() && n != nom && n.len() <= 32, egui::Button::new(tr("Changer…", "Change…"))).clicked() { change = Some(n); }
-                    });
-                    if let Some(n) = change { self.demander(Action::NommerRouteur(n.clone()), f!("Appeler ce routeur « {n} » ? Le nom du Wi-Fi ne change pas." => "Call this router \"{n}\"? The Wi-Fi name does not change.")); }
-                }
-                if let Some(on) = e.voyants { ui.horizontal(|ui| {
-                    ui.label(tr("Voyants allumés", "Lights on"));
-                    if bascule(ui, on, libre) { self.demander(Action::Voyants(!on), if on { tr("Éteindre les voyants du routeur ? Il continue de marcher normalement.", "Turn off the router's lights? It keeps working normally.") } else { tr("Rallumer les voyants du routeur ?", "Turn the router's lights back on?") }); }
-                }); }
-                if let Some(d) = e.decalage { ui.horizontal(|ui| {
-                    ui.label(tr("Horloge", "Clock"));
-                    if d.abs() <= 5 { point(ui, vert()); ui.label(tr("à la même heure que ce PC", "same time as this PC")); return; }
-                    point(ui, orange());
-                    ui.label(f!("{} de {} min sur ce PC" => "{} this PC by {} min", if d > 0 { tr("en avance", "ahead of") } else { tr("en retard", "behind") }, d.abs()));
-                    let Some((zone, regle)) = fuseau() else { return };
-                    if action(ui, libre, f!("Mettre le fuseau {zone}…" => "Set time zone {zone}…")).clicked() { self.demander(Action::Fuseau(zone.into(), regle.into()), f!("Régler le fuseau horaire du routeur sur {zone} ? Ses tâches planifiées suivront la nouvelle heure." => "Set the router's time zone to {zone}? Its scheduled tasks will follow the new time.")); }
-                }); }
-                if k.reconnecter { ui.horizontal(|ui| {
-                    ui.label(tr("Connexion Internet", "Internet connection"));
-                    if action(ui, libre, tr("Couper et relancer…", "Drop and restart…")).clicked() { self.demander(Action::Reconnecter, tr("Relancer la connexion Internet ? Toute la maison sera coupée jusqu'à une minute.", "Restart the Internet connection? The whole home will be offline for up to a minute.")); }
-                }); }
+        if k.nommer {
+            let nom = e.info("Nom").to_string();
+            let id = self.fiches[self.courant()].c.id.clone();
+            if self.avance.nom.as_ref().is_none_or(|n| n.0 != id) { self.avance.nom = Some((id, nom.clone())); }
+            let Some((_, saisi)) = &mut self.avance.nom else { return };
+            let mut change = None;
+            rangee(ui, ic::NOM, tr("Nom du routeur", "Router name"), tr("Le nom du Wi-Fi ne change pas.", "The Wi-Fi name does not change."), |ui| {
+                let n = saisi.trim().to_string();
+                if ui.add_enabled(libre && !n.is_empty() && n != nom && n.len() <= 32, egui::Button::new(tr("Changer…", "Change…"))).clicked() { change = Some(n); }
+                ui.add(champ_texte(saisi).desired_width(200.0));
             });
+            if let Some(n) = change { self.demander(Action::NommerRouteur(n.clone()), f!("Appeler ce routeur « {n} » ? Le nom du Wi-Fi ne change pas." => "Call this router \"{n}\"? The Wi-Fi name does not change.")); }
         }
+        if let Some(on) = e.voyants { rangee(ui, ic::LUMIERE, tr("Voyants", "Lights"), tr("Éteints, le routeur marche normalement.", "With them off, the router works normally."), |ui| {
+            if bascule(ui, on, libre) { self.demander(Action::Voyants(!on), if on { tr("Éteindre les voyants du routeur ? Il continue de marcher normalement.", "Turn off the router's lights? It keeps working normally.") } else { tr("Rallumer les voyants du routeur ?", "Turn the router's lights back on?") }); }
+        }); }
+        if let Some(d) = e.decalage { rangee(ui, ic::HORLOGE, tr("Horloge", "Clock"), &if d.abs() <= 5 { tr("À la même heure que ce PC.", "Same time as this PC.").into() } else { f!("{} de {} min sur ce PC." => "{} this PC by {} min.", if d > 0 { tr("En avance", "Ahead of") } else { tr("En retard", "Behind") }, d.abs()) }, |ui| {
+            if d.abs() <= 5 { point(ui, vert()); return; }
+            let Some((zone, regle)) = fuseau() else { return };
+            if action(ui, libre, f!("Mettre le fuseau {zone}…" => "Set time zone {zone}…")).clicked() { self.demander(Action::Fuseau(zone.into(), regle.into()), f!("Régler le fuseau horaire du routeur sur {zone} ? Ses tâches planifiées suivront la nouvelle heure." => "Set the router's time zone to {zone}? Its scheduled tasks will follow the new time.")); }
+        }); }
+        if k.reconnecter { rangee(ui, ic::MONDE, tr("Connexion Internet", "Internet connection"), tr("Coupe Internet jusqu'à une minute, sans redémarrer le routeur.", "Cuts the Internet for up to a minute, without restarting the router."), |ui| {
+            if action(ui, libre, tr("Couper et relancer…", "Drop and restart…")).clicked() { self.demander(Action::Reconnecter, tr("Relancer la connexion Internet ? Toute la maison sera coupée jusqu'à une minute.", "Restart the Internet connection? The whole home will be offline for up to a minute.")); }
+        }); }
+    }
+
+    pub fn services_et_journal(&mut self, ui: &mut egui::Ui, e: &Etat, libre: bool) {
+        let droite = || egui::Layout::right_to_left(egui::Align::Center);
         if !e.services.is_empty() {
             carte(ui, |ui| {
                 ui.label(titre("Services"));
@@ -205,7 +176,7 @@ impl App {
                 }
             });
         }
-        if k.journal {
+        if self.capacites().journal {
             carte(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(titre(tr("Journal du routeur", "Router log")));

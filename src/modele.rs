@@ -260,6 +260,11 @@ pub struct Etat {
     pub avertissements: Vec<String>,
 }
 
+impl Etat {
+    /// Valeur d'une ligne du résumé, vide si le routeur ne la donne pas.
+    pub fn info(&self, k: &str) -> &str { self.infos.iter().find(|i| i.0 == k).map_or("", |i| i.1.as_str()) }
+}
+
 #[derive(Clone, Debug)]
 pub enum Action {
     Wifi(bool),

@@ -92,15 +92,12 @@ impl App {
     }
 
     /// Menu « pendant… » à côté de l'interrupteur du Wi-Fi invité.
-    pub fn duree_invite(&mut self, ui: &mut egui::Ui, on: bool, fin: &str, libre: bool) {
+    pub fn duree_invite(&mut self, ui: &mut egui::Ui, libre: bool) {
         if self.fiches[self.courant()].c.genre != "livebox" { return; }
         let mut heures = None;
-        ui.horizontal(|ui| {
-            ui.add_enabled_ui(libre, |ui| menu(ui, tr("Allumer pendant…", "Turn on for…"), |ui| for h in [1, 3, 6, 12, 24, 48] {
-                if ui.button(f!("{h} heure{}" => "{h} hour{}", if h > 1 { "s" } else { "" })).clicked() { heures = Some(h); ui.close(); }
-            }));
-            if on && !fin.is_empty() { ui.label(RichText::new(f!("s'éteindra le {fin}" => "will turn off on {fin}")).weak()); }
-        });
+        ui.add_enabled_ui(libre, |ui| menu(ui, tr("Allumer pendant…", "Turn on for…"), |ui| for h in [1, 3, 6, 12, 24, 48] {
+            if ui.button(f!("{h} heure{}" => "{h} hour{}", if h > 1 { "s" } else { "" })).clicked() { heures = Some(h); ui.close(); }
+        }));
         if let Some(h) = heures { self.demander(Action::InviteDuree(h), f!("Allumer le Wi-Fi invité pendant {h} h ? Il s'éteindra ensuite tout seul." => "Turn on guest Wi-Fi for {h} h? It will then turn off by itself.")); }
     }
 
@@ -164,26 +161,26 @@ impl App {
 
     /// Plage d'adresses distribuées, modifiable sur les routeurs qui le permettent.
     pub fn plage(&mut self, ui: &mut egui::Ui, e: &Etat, libre: bool) {
-        let Some((a, b)) = bornes(&e.plage_dhcp).filter(|_| self.capacites().plage) else { return };
+        let nom = tr("Adresses distribuées", "Addresses handed out");
+        let actuelle = if e.plage_dhcp.is_empty() { tr("Aucune", "None").to_string() } else { f!("De {}" => "From {}", e.plage_dhcp.replace(" à ", tr(" à ", " to "))) };
+        let Some((a, b)) = bornes(&e.plage_dhcp).filter(|_| self.capacites().plage) else { return rangee(ui, ic::APPAREILS, nom, &actuelle, |_| ()) };
         let id = self.fiches[self.courant()].c.id.clone();
         if self.avance.plage.as_ref().is_some_and(|p| p.0 != id) { self.avance.plage = None; }
         let boite_ip = self.boite_ip();
         let Some((_, x, y)) = &mut self.avance.plage else {
-            if action(ui, libre, tr("Changer la plage…", "Change the range…")).clicked() { self.avance.plage = Some((id, a, b)); }
+            if rangee(ui, ic::APPAREILS, nom, &actuelle, |ui| action(ui, libre, tr("Changer la plage…", "Change the range…")).clicked()) { self.avance.plage = Some((id, a, b)); }
             return;
         };
         let mut fini = false;
         let mut demande = None;
-        ui.horizontal(|ui| {
-            ui.label(tr("De", "From"));
-            ui.add(champ_texte(x).desired_width(130.0));
-            ui.label(tr("à", "to"));
-            ui.add(champ_texte(y).desired_width(130.0));
-            let (x, y) = (x.trim().to_string(), y.trim().to_string());
-            let erreur = verifier_plage(&x, &y, &boite_ip);
-            if ui.add_enabled(libre && erreur.is_none() && (x != a || y != b), egui::Button::new(tr("Appliquer…", "Apply…"))).clicked() { demande = Some((x, y)); }
+        let (debut, fin) = (x.trim().to_string(), y.trim().to_string());
+        let erreur = verifier_plage(&debut, &fin, &boite_ip);
+        rangee(ui, ic::APPAREILS, nom, erreur.unwrap_or(&actuelle), |ui| {
             if ui.button(tr("Annuler", "Cancel")).clicked() { fini = true; }
-            if let Some(e) = erreur { ui.colored_label(rouge(), e); }
+            if ui.add_enabled(libre && erreur.is_none() && (debut != a || fin != b), principal(tr("Appliquer…", "Apply…"))).clicked() { demande = Some((debut, fin)); }
+            ui.add(champ_texte(y).desired_width(125.0));
+            ui.label(tr("à", "to"));
+            ui.add(champ_texte(x).desired_width(125.0));
         });
         if let Some((x, y)) = demande {
             self.demander(Action::Plage(x.clone(), y.clone()), f!("Distribuer les adresses de {x} à {y} ? Courte coupure possible. Vérifie les adresses réservées hors de cette plage." => "Hand out addresses from {x} to {y}? The network may drop briefly. Check reserved addresses outside this range."));
@@ -194,25 +191,30 @@ impl App {
 
     pub fn page_systeme(&mut self, ui: &mut egui::Ui, e: &Etat) {
         let libre = self.fiches[self.courant()].libre();
-        self.maj_routeur(ui, e);
-        self.outils(ui, e, libre);
-        self.reglages_simples(ui, e, Onglet::Systeme);
-        if let Some(s) = &e.sauvegarde {
-            carte(ui, |ui| ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(titre(tr("Sauvegarde des réglages", "Settings backup")));
-                    ui.label(RichText::new(match (s.date.as_str(), s.auto) {
-                        ("", _) => tr("Aucune sauvegarde connue.", "No known backup.").to_string(),
-                        (d, true) => f!("Chez l'opérateur, automatique. Dernière : {d}" => "At the provider, automatic. Last one: {d}"),
-                        (d, false) => f!("Chez l'opérateur, automatique désactivée. Dernière : {d}" => "At the provider, automatic backup off. Last one: {d}"),
-                    }).weak());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if action(ui, libre, tr("Sauvegarder maintenant", "Back up now")).clicked() {
+        if e.maj.is_some() { groupe(ui, "", |ui| self.maj_routeur(ui, e)); }
+        groupe(ui, tr("Routeur", "Router"), |ui| {
+            self.outils(ui, e, libre);
+            if self.redemarrable(e) { let repos = self.fiches[self.courant()].repos(); rangee(ui, ic::MARCHE, tr("Redémarrer", "Restart"), tr("Coupe le réseau quelques minutes.", "Cuts the network for a few minutes."), |ui| if action(ui, repos, RichText::new(tr("Redémarrer…", "Restart…")).color(rouge())).clicked() { self.demander_redemarrage(); }); }
+        });
+        if e.sauvegarde.is_some() || reglages::present(e, Onglet::Systeme) { groupe(ui, tr("Réglages et sauvegarde", "Settings and backup"), |ui| {
+            if let Some(s) = &e.sauvegarde {
+                rangee(ui, ic::SAUVER, tr("Sauvegarde des réglages", "Settings backup"), &match (s.date.as_str(), s.auto) {
+                    ("", _) => tr("Aucune sauvegarde connue.", "No known backup.").to_string(),
+                    (d, true) => f!("Chez l'opérateur, automatique. Dernière : {d}" => "At the provider, automatic. Last one: {d}"),
+                    (d, false) => f!("Chez l'opérateur, automatique désactivée. Dernière : {d}" => "At the provider, automatic backup off. Last one: {d}"),
+                }, |ui| if action(ui, libre, tr("Sauvegarder maintenant", "Back up now")).clicked() {
                     self.demander(Action::Sauvegarder, tr("Sauvegarder les réglages de la box chez l'opérateur ? Cette copie remplace la précédente.", "Back up the router's settings to the provider? This copy replaces the previous one."));
                 });
-            }));
-        }
-        if let Some(d) = &e.dyndns { self.dyndns(ui, d, libre); }
+            }
+            self.reglages_simples(ui, e, Onglet::Systeme);
+        }); }
+        if let Some(d) = &e.dyndns { groupe(ui, "", |ui| self.dyndns(ui, d, libre)); }
+        if !e.services.is_empty() || self.capacites().journal || !e.redemarrages.is_empty() { groupe(ui, tr("Diagnostic", "Diagnostics"), |ui| self.diagnostic(ui, e, libre)); }
+        ui.add_space(10.0);
+    }
+
+    fn diagnostic(&mut self, ui: &mut egui::Ui, e: &Etat, libre: bool) {
+        self.services_et_journal(ui, e, libre);
         if !e.redemarrages.is_empty() {
             carte(ui, |ui| {
                 ui.label(titre(tr("Derniers démarrages", "Last starts")));

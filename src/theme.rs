@@ -44,6 +44,27 @@ pub mod ic {
     pub const BOUCLIER: &str = "\u{E83D}";
     pub const PLUS: &str = "\u{E712}";
     pub const ACTUALISER: &str = "\u{E72C}";
+    pub const WIFI: &str = "\u{E701}";
+    pub const QR: &str = "\u{ED14}";
+    pub const TELEPHONE: &str = "\u{E717}";
+    pub const MARCHE: &str = "\u{E7E8}";
+    pub const DESCEND: &str = "\u{E896}";
+    pub const MONTE: &str = "\u{E898}";
+    pub const ATTENTION: &str = "\u{E7BA}";
+    pub const INFO: &str = "\u{E946}";
+    pub const BIEN: &str = "\u{E73E}";
+    pub const INVITE: &str = "\u{E716}";
+    pub const HORLOGE: &str = "\u{E823}";
+    pub const NOM: &str = "\u{E8AC}";
+    pub const LUMIERE: &str = "\u{E706}";
+    pub const SAUVER: &str = "\u{E74E}";
+    pub const PRISE: &str = "\u{E839}";
+    pub const CADENAS: &str = "\u{E72E}";
+    pub const LANGUE: &str = "\u{F2B7}";
+    pub const COULEUR: &str = "\u{E790}";
+    pub const DOSSIER: &str = "\u{E838}";
+    pub const REPRENDRE: &str = "\u{E777}";
+    pub const LIEN: &str = "\u{E71B}";
 }
 
 /// Voile blanc, ou noir sur fond clair. a = opacité sur 255. (`from_white_alpha` d'egui corrige le gamma et sort bien trop clair.)
@@ -102,6 +123,18 @@ pub fn registre(pc: bool, chemin: &str, nom: &str) -> Option<String> {
 pub fn telechargements() -> Option<std::path::PathBuf> {
     let lu = registre(false, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "{374DE290-123F-4565-9164-39C4925E467B}").map(std::path::PathBuf::from);
     lu.into_iter().chain(std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Downloads"))).find(|p: &std::path::PathBuf| p.is_dir())
+}
+
+/// Effets de transparence de Windows (Paramètres, Personnalisation, Couleurs). Sans réponse, ils sont actifs, comme par défaut.
+pub fn transparence() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("RESEAU_OPAQUE").is_some() { return false; }
+    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (mut d, mut n) = ([0u8; 4], 4u32);
+    let (chemin, nom) = (w(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w("EnableTransparency"));
+    // HKEY_CURRENT_USER, RRF_RT_REG_DWORD.
+    let r = unsafe { RegGetValueW(0x8000_0001u32 as i32 as isize, chemin.as_ptr(), nom.as_ptr(), 0x10, std::ptr::null_mut(), d.as_mut_ptr(), &mut n) };
+    r != 0 || u32::from_le_bytes(d) != 0
 }
 
 /// Accent choisi dans Windows : teinte claire pour le thème sombre, teinte foncée pour le clair.
@@ -277,9 +310,73 @@ pub fn bouton_maj(ui: &mut Ui, t: &str, suite: &str, grosse: bool, libre: bool) 
     rep.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-pub fn carte<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-    Frame::new().fill(fond_carte()).stroke(bord_carte()).corner_radius(6).inner_margin(14)
-        .show(ui, |ui| { ui.set_width(ui.available_width()); f(ui) })
+pub fn carte<R>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> { cadre(ui, Margin::same(14), f) }
+
+fn cadre<R>(ui: &mut Ui, marge: Margin, f: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    Frame::new().fill(fond_carte()).stroke(bord_carte()).corner_radius(6).inner_margin(marge)
+        // Dans un groupe, les cartes se touchent presque ; leur contenu, lui, garde l'écart ordinaire.
+        .show(ui, |ui| { ui.set_width(ui.available_width()); ui.spacing_mut().item_spacing.y = 8.0; f(ui) })
+}
+
+/// Groupe de réglages : un titre, puis des cartes serrées, comme dans les Paramètres de Windows 11.
+pub fn groupe<R>(ui: &mut Ui, t: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
+    if !t.is_empty() { ui.add_space(6.0); ui.label(RichText::new(t).font(FontId::new(14.0, gras()))); }
+    ui.scope(|ui| { ui.spacing_mut().item_spacing.y = 4.0; f(ui) }).inner
+}
+
+/// Ligne de réglage : icône, nom et explication à gauche, réglage à droite. Le texte passe à la ligne avant de toucher le réglage.
+pub fn rangee<R>(ui: &mut Ui, ic: &str, nom: &str, aide: &str, f: impl FnOnce(&mut Ui) -> R) -> R { rangee_coloree(ui, ic, encre(225), nom, aide, f) }
+
+/// Comme `rangee`, avec une icône de couleur.
+pub fn rangee_coloree<R>(ui: &mut Ui, ic: &str, c: Color32, nom: &str, aide: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.scope_id().with(("rangee", nom));
+    // Largeur du réglage à l'image d'avant.
+    let droite = ui.data(|d| d.get_temp::<f32>(id));
+    let retrait = if ic.is_empty() { 0.0 } else { 36.0 };
+    cadre(ui, Margin::symmetric(16, 11), |ui| {
+        let place = (ui.available_width() - droite.unwrap_or(260.0) - retrait - 20.0).max(150.0);
+        let mise = |ui: &Ui, t: &str, s: TextStyle, c: Color32| { let p = s.resolve(ui.style()); ui.fonts_mut(|f| f.layout(t.to_owned(), p, c, place)) };
+        let mut l = vec![mise(ui, nom, TextStyle::Body, ui.visuals().text_color())];
+        if !aide.is_empty() { l.push(mise(ui, aide, TextStyle::Small, ui.visuals().weak_text_color())); }
+        let textes = l.iter().map(|g| g.size().y).sum::<f32>() + 2.0 * (l.len() - 1) as f32;
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), textes.max(ui.spacing().interact_size.y)), Sense::hover());
+        if retrait > 0.0 { ui.painter().text(pos2(r.left() + 9.0, r.center().y), Align2::CENTER_CENTER, ic, FontId::new(17.0, icones()), c); }
+        let mut y = (r.center().y - textes / 2.0).round();
+        for g in l {
+            let ligne = Rect::from_min_size(pos2(r.left() + retrait, y), g.size());
+            y = ligne.bottom() + 2.0;
+            ui.put(ligne, Label::new(g));
+        }
+        let mut cote = ui.new_child(UiBuilder::new().id_salt(("reglage", nom)).max_rect(r).layout(Layout::right_to_left(Align::Center)));
+        let x = f(&mut cote);
+        let large = cote.min_rect().width().min(r.width());
+        if droite.is_none_or(|d| (d - large).abs() > 0.5) { ui.data_mut(|d| d.insert_temp(id, large)); ui.ctx().request_repaint(); }
+        x
+    }).inner
+}
+
+/// Bouton avec une icône devant son texte.
+pub fn bouton(ui: &mut Ui, libre: bool, ic: &str, t: &str) -> Response {
+    let c = encre(if libre { 240 } else { 130 });
+    ui.add_enabled(libre, Button::new((icone(ic, 14.0).color(c), RichText::new(t).color(c))))
+}
+
+/// Petite pastille ronde et teintée, avec une icône.
+pub fn medaillon(ui: &mut Ui, ic: &str, c: Color32, taille: f32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(taille), Sense::hover());
+    ui.painter().circle_filled(r.center(), taille / 2.0, c.gamma_multiply(0.18));
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, ic, FontId::new((taille * 0.46).round(), icones()), c);
+}
+
+/// Chiffre clé : petit titre, valeur en grand, précision dessous.
+pub fn chiffre(ui: &mut Ui, ic: &str, t: &str, valeur: &str, c: Color32, suite: &str) {
+    carte(ui, |ui| {
+        ui.set_min_height(66.0);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.horizontal(|ui| { ui.label(icone(ic, 14.0).color(accent())); ui.add(Label::new(RichText::new(t).small().weak()).truncate()); });
+        ui.add(Label::new(RichText::new(valeur).font(FontId::new(17.0, gras())).color(c)).truncate()).on_hover_text(valeur);
+        ui.add(Label::new(RichText::new(suite).small().weak()).truncate()).on_hover_text(suite);
+    });
 }
 
 /// Interrupteur Windows. Vrai si on vient de cliquer dessus.
@@ -334,20 +431,42 @@ fn barre_active(ui: &Ui, id: Id, cle: Id, cible: Rect, cadre: Rect) {
     p.rect_filled(t.vu, 2, accent());
 }
 
-/// Contenu qui apparaît en fondu et monte un peu quand `cle` change, comme les pages des applis Windows 11.
-pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: impl std::hash::Hash + std::fmt::Debug, f: impl FnOnce(&mut Ui) -> R) -> R {
-    let (id, cle) = (Id::unique(("entree", id)), Id::unique(cle));
+/// Contenu affiché : ce que c'est, son rang parmi ses voisins, le sens de son arrivée et quand elle a commencé.
+#[derive(Clone, Copy)]
+struct Arrivee { cle: Id, rang: usize, sens: f32, debut: f64, image: u64 }
+
+impl Arrivee {
+    /// L'image suivante. Plus loin dans la liste, il arrive de ce côté ; plus près, de l'autre.
+    fn suivre(avant: Option<Self>, cle: Id, rang: usize, image: u64, temps: f64, animer: bool) -> Self {
+        match avant.filter(|a| a.image + 1 >= image) {
+            Some(a) if a.cle == cle => Self { rang, image, ..a },
+            Some(a) if animer => Self { cle, rang, sens: if rang < a.rang { -1.0 } else { 1.0 }, debut: temps, image },
+            _ => Self { cle, rang, sens: 1.0, debut: f64::NEG_INFINITY, image },
+        }
+    }
+}
+
+/// Contenu qui glisse en fondu quand `cle` change, dans le sens où on se déplace : `rang` est sa place dans le menu (de haut en bas) ou parmi les onglets (`cote` : de gauche à droite).
+pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: impl std::hash::Hash + std::fmt::Debug, rang: usize, cote: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = Id::unique(("entree", id));
     let (image, temps) = (ui.ctx().cumulative_frame_nr(), ui.input(|i| i.time));
-    let debut = match ui.ctx().data(|d| d.get_temp::<(Id, f64, u64)>(id)) {
-        Some((c, d, i)) if i + 1 >= image => if c == cle { d } else if animations() { temps } else { f64::NEG_INFINITY },
-        _ => f64::NEG_INFINITY,
-    };
-    ui.ctx().data_mut(|d| d.insert_temp(id, (cle, debut, image)));
-    let t = ((temps - debut) / 0.2).clamp(0.0, 1.0) as f32;
+    let cle = Id::unique((id, cle));
+    let a = Arrivee::suivre(ui.ctx().data(|d| d.get_temp(id)), cle, rang, image, temps, animations());
+    ui.ctx().data_mut(|d| d.insert_temp(id, a));
+    let t = ((temps - a.debut) / 0.26).clamp(0.0, 1.0) as f32;
     if t < 1.0 { ui.ctx().request_repaint(); }
-    let reste = (1.0 - t).powi(3);
-    let zone = ui.available_rect_before_wrap().translate(vec2(0.0, (reste * 14.0).round()));
-    ui.scope_builder(UiBuilder::new().max_rect(zone), |ui| { ui.multiply_opacity(1.0 - reste); f(ui) }).inner
+    // Le mouvement ralentit à l'arrivée ; le fondu, plus court, laisse lire la page avant la fin.
+    let (reste, voile) = ((1.0 - t).powi(4), (1.0 - t / 0.65).clamp(0.0, 1.0).powi(2) * 0.85);
+    let ecart = (a.sens * reste * if cote { 56.0 } else { 40.0 }).round();
+    let place = ui.available_rect_before_wrap();
+    let zone = place.translate(if cote { vec2(ecart, 0.0) } else { vec2(0.0, ecart) });
+    // Chaque page garde son propre défilement.
+    ui.scope_builder(UiBuilder::new().scope_id(cle).max_rect(zone), |ui| {
+        // En route, la page ne déborde ni sur le menu ni sur les onglets.
+        if t < 1.0 { ui.set_clip_rect(ui.clip_rect().intersect(place.expand2(vec2(18.0, 0.0)))); }
+        ui.multiply_opacity(1.0 - voile);
+        f(ui)
+    }).inner
 }
 
 /// Onglets soulignés, à la manière des applis Windows 11. Renvoie celui sur lequel on vient de cliquer.
@@ -427,6 +546,21 @@ mod tests {
             let m = glisser(r(de), r(vers), 0.4);
             assert!(m.height() > 30.0 && m.top() >= 0.0 && m.bottom() <= 116.0 && m.width() == 3.0, "{m:?}");
         }
+    }
+
+    #[test]
+    fn la_page_arrive_du_bon_cote() {
+        let (a, b) = (Id::unique("a"), Id::unique("b"));
+        let posee = Arrivee::suivre(None, a, 3, 10, 5.0, true);
+        assert_eq!((posee.sens, posee.debut), (1.0, f64::NEG_INFINITY));
+        for (rang, sens) in [(5, 1.0), (1, -1.0)] {
+            let n = Arrivee::suivre(Some(posee), b, rang, 11, 6.0, true);
+            assert_eq!((n.sens, n.debut), (sens, 6.0));
+            // Le sens reste le même jusqu'au bout du trajet.
+            assert_eq!(Arrivee::suivre(Some(n), b, rang, 12, 6.1, true).sens, sens);
+        }
+        // Pas affichée juste avant, ou animations coupées dans Windows : aucun mouvement.
+        assert_eq!([Arrivee::suivre(Some(posee), b, 5, 30, 6.0, true).debut, Arrivee::suivre(Some(posee), b, 5, 11, 6.0, false).debut], [f64::NEG_INFINITY; 2]);
     }
 
     /// Vers le haut comme vers le bas : l'image du clic, seules les entrées posées après lui voient la nouvelle page.

@@ -2,7 +2,7 @@
 use crate::langue::{champ, f, tr};
 use crate::modele::*;
 use crate::theme::*;
-use crate::{carte, point, titre, App};
+use crate::{point, App};
 use eframe::egui::{self, RichText};
 use serde_json::Value;
 use std::time::Duration;
@@ -69,13 +69,11 @@ impl App {
         if l.is_empty() { return; }
         l.sort_by_key(|c| (c.role() == Role::Repeteur, !c.actif, c.nom.to_lowercase()));
         let mut ouvrir = None;
-        ui.add_space(8.0);
-        carte(ui, |ui| {
-            ui.label(titre(tr("Décodeurs TV et répéteurs Wi-Fi", "TV boxes and Wi-Fi repeaters")));
+        groupe(ui, tr("Décodeurs TV et répéteurs Wi-Fi", "TV boxes and Wi-Fi repeaters"), |ui| carte(ui, |ui| {
             let large = crate::outils::etaler(ui, ui.available_width(), &[190.0, 110.0, 110.0, 80.0, 190.0, 60.0], &[2.0, 1.0, 1.0, 1.0, 2.0, 0.0]);
             egui::Grid::new("decodeurs").num_columns(6).spacing([ui.spacing().item_spacing.x, 6.0]).show(ui, |ui| {
                 let case = |ui: &mut egui::Ui, i: usize, t: RichText| { ui.horizontal(|ui| { ui.set_min_width(large[i]); ui.set_max_width(large[i]); ui.add(egui::Label::new(t).truncate()); }); };
-                for (i, t) in [tr("Nom", "Name"), "Type", tr("Liaison", "Link"), "Signal", tr("État", "Status"), ""].into_iter().enumerate() { case(ui, i, RichText::new(t).strong()); }
+                for (i, t) in [tr("Nom", "Name"), "Type", tr("Liaison", "Link"), "Signal", tr("État", "Status"), ""].into_iter().enumerate() { case(ui, i, RichText::new(t).small().weak()); }
                 ui.end_row();
                 for c in l {
                     ui.horizontal(|ui| { ui.set_min_width(large[0]); ui.set_max_width(large[0]); point(ui, if c.actif { vert() } else { encre(160) }); ui.add(egui::Label::new(if c.nom.is_empty() { &c.mac } else { &c.nom }).truncate()); });
@@ -87,7 +85,7 @@ impl App {
                     ui.end_row();
                 }
             });
-        });
+        }));
         if let Some(c) = ouvrir { let ip = c.ip.clone(); self.detail = Some((c, ip)); }
     }
 }
