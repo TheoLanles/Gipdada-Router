@@ -1469,7 +1469,7 @@ impl App {
     }
 
     fn recherche_appareil(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| { ui.label(tr("Rechercher", "Search")); ui.add(champ_texte(&mut self.filtre).desired_width(260.0));
+        ui.horizontal(|ui| { ui.label(tr("Rechercher", "Search")); ui.add(champ_texte(&mut self.filtre).desired_width(if ui.available_width() < 800.0 { 150.0 } else { 260.0 }));
             if self.sur_principal() { ui.checkbox(&mut self.hors_ligne, tr("Afficher aussi les appareils hors ligne", "Also show offline devices")); }
             // La carte générale n'a pas de liste.
             if self.page != Page::Carte { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1561,14 +1561,17 @@ impl App {
         let gerer = (k.clients && k.blocage) || k.filtre;
         let libre = self.fiches[self.courant()].libre();
         let noms_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.nom.as_str())) + 24.0;
-        let ip_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()));
+        // La colonne suit les IPv4. Une IPv6, bien plus longue, est coupée : elle s'affiche entière au survol.
+        let ip_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()).filter(|x| !x.contains(':')));
         let lien_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()));
-        let boutons = 116.0;
-        let l_col = outils::etaler(ui, ui.available_width(), &[noms_l.clamp(110.0, 200.0), ip_l.max(100.0), 145.0, lien_l.max(60.0), 65.0, boutons], &[4.0, 1.0, 1.0, 1.0, 1.0, 0.0]);
+        let boutons = if l.iter().any(|c| c.bloque) { 136.0 } else { 116.0 };
+        let mut mini = [noms_l.clamp(110.0, 280.0), ip_l.max(100.0), 145.0, lien_l.max(60.0), 65.0, boutons];
+        outils::serrer(ui, &mut mini, 110.0);
+        let l_col = outils::etaler(ui, ui.available_width(), &mini, &[3.0, 0.5, 0.5, 1.0, 1.0, 0.0]);
         let vise = l.iter().position(|c| self.montres.contains(&c.mac)).filter(|_| std::mem::take(&mut self.viser));
         let force = ui.ctx().animate_bool(egui::Id::unique("contour des appareils"), self.contour);
         let mut cadres = vec![];
-        ui.push_id("appareils", |ui| egui::ScrollArea::horizontal().show(ui, |ui| {
+        ui.push_id("appareils", |ui| outils::defilement(ui, &mini).show(ui, |ui| {
             let mut table = TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center));
             if let Some(n) = vise { table = table.scroll_to_row(n, Some(egui::Align::Center)); }
             let vue = table
@@ -1577,8 +1580,8 @@ impl App {
             .header(25.0, |mut h| for t in [tr("Nom", "Name"), tr("Adresse IP", "IP address"), tr("Adresse MAC", "MAC address"), tr("Liaison", "Link"), "Signal", ""] { h.col(|ui| { ui.strong(t); }); })
             .body(|b| b.rows(33.0, l.len(), |mut r| {
                 let c = &l[r.index()];
-                r.col(|ui| { point(ui, if c.actif { vert() } else { encre(160) }); ui.label(if c.nom.is_empty() { tr("(sans nom)", "(no name)") } else { &c.nom }).on_hover_text(&c.nom); });
-                r.col(|ui| copiable(ui, &c.ip, &c.ip));
+                r.col(|ui| { point(ui, if c.actif { vert() } else { encre(160) }); ui.add(egui::Label::new(if c.nom.is_empty() { tr("(sans nom)", "(no name)") } else { &c.nom }).truncate()).on_hover_text(&c.nom); });
+                r.col(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate); copiable(ui, &c.ip, &c.ip); });
                 r.col(|ui| copiable(ui, RichText::new(&c.mac).monospace(), &c.mac));
                 r.col(|ui| { ui.label(champ(&c.lien)); });
                 r.col(|ui| if let Some(s) = c.signal {
@@ -1649,14 +1652,16 @@ impl App {
         let ext_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|r| r.port_ext.as_str()));
         let dest_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|r| r.dest.as_str()));
         // Les mêmes largeurs en modification : rien ne bouge quand une ligne devient des champs.
-        let c = outils::etaler(ui, ui.available_width(), &[noms_l.clamp(110.0, 240.0), 60.0, 88.0, ext_l.max(90.0), dest_l.max(170.0), 270.0], &[4.0, 1.0, 1.0, 1.0, 2.0, 0.0]);
+        let mut mini = [noms_l.clamp(110.0, 240.0), 60.0, 88.0, ext_l.max(90.0), dest_l.max(170.0), 270.0];
+        outils::serrer(ui, &mut mini, 110.0);
+        let c = outils::etaler(ui, ui.available_width(), &mini, &[4.0, 1.0, 1.0, 1.0, 2.0, 0.0]);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(titre(tr("Ports ouverts depuis Internet", "Ports open from the Internet")));
             ui.label(RichText::new(tr("« upnp » : ouvert par un appareil, qui peut le rouvrir.", "\"upnp\": opened by a device, which may open it again.")).small().weak());
         });
         if l.is_empty() { ui.label(RichText::new(tr("Aucun port ouvert.", "No open port.")).weak()); return; }
-        ui.push_id("ports", |ui| egui::ScrollArea::horizontal().show(ui, |ui| TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+        ui.push_id("ports", |ui| outils::defilement(ui, &mini).show(ui, |ui| TableBuilder::new(ui).striped(true).cell_layout(egui::Layout::left_to_right(egui::Align::Center))
             .column(Column::exact(c[0]).clip(true)).column(Column::exact(c[1])).column(Column::exact(c[2])).column(Column::exact(c[3]))
             .column(Column::exact(c[4])).column(Column::exact(c[5]))
             .header(25.0, |mut h| for t in ["Description", tr("Origine", "Origin"), "Proto", tr("Port externe", "External port"), tr("Vers", "To"), ""] { h.col(|ui| { ui.strong(t); }); })

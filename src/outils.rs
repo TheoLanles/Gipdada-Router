@@ -28,11 +28,24 @@ pub fn en_direct(o: f64) -> String {
     if langue::anglais() { t } else { t.replace('.', ",") }
 }
 
+/// Place prise par ces colonnes, écarts et barre de défilement verticale compris.
+fn prise(ui: &egui::Ui, min: &[f32]) -> f32 {
+    let s = ui.spacing();
+    min.iter().sum::<f32>() + s.item_spacing.x * (min.len() - 1) as f32 + s.scroll.allocated_width() + 1.0
+}
+
+/// Défilement horizontal, seulement si les colonnes ne tiennent pas dans la page.
+pub fn defilement(ui: &egui::Ui, min: &[f32]) -> egui::ScrollArea { egui::ScrollArea::new([prise(ui, min) > ui.available_width(), false]) }
+
+/// La première colonne montre tout son texte si la place le permet, sinon elle se serre jusqu'à `mini` avant que la page ne défile.
+pub fn serrer(ui: &egui::Ui, min: &mut [f32], mini: f32) {
+    let trop = prise(ui, min) - ui.available_width();
+    if trop > 0.0 { min[0] = (min[0] - trop).max(mini).min(min[0]); }
+}
+
 /// Largeurs de colonnes qui remplissent toute la page : la place en trop est partagée selon `poids`.
 pub fn etaler(ui: &egui::Ui, large: f32, min: &[f32], poids: &[f32]) -> Vec<f32> {
-    let s = ui.spacing();
-    let pris = min.iter().sum::<f32>() + s.item_spacing.x * (min.len() - 1) as f32 + s.scroll.allocated_width() + 1.0;
-    let reste = (large - pris).max(0.0) / poids.iter().sum::<f32>();
+    let reste = (large - prise(ui, min)).max(0.0) / poids.iter().sum::<f32>();
     min.iter().zip(poids).map(|(m, p)| (m + reste * p).floor()).collect()
 }
 
@@ -69,7 +82,7 @@ impl App {
             let f = &self.fiches[i];
             if a_regler { self.ports_switch(ui, e); return; }
             let frais = f.debits.releve.as_ref().is_some_and(|r| r.0.elapsed() < f.rythme() * 3);
-            let l = etaler(ui, ui.available_width(), &[80.0, 120.0, 90.0, 110.0, 110.0, 90.0, 90.0], &[1.0; 7]);
+            let l = etaler(ui, ui.available_width(), &[70.0, 110.0, 80.0, 85.0, 85.0, 80.0, 80.0], &[1.0; 7]);
             egui::Grid::new("ports_ethernet").num_columns(7).spacing([ui.spacing().item_spacing.x, 5.0]).show(ui, |ui| {
                 let case = |ui: &mut egui::Ui, i: usize, t: RichText| { ui.horizontal(|ui| { ui.set_min_width(l[i]); ui.label(t); }); };
                 for (i, t) in ["Port", tr("Branché à", "Linked at"), tr("Débit max", "Max speed"), tr("Reçoit", "Receiving"), tr("Envoie", "Sending"), tr("Total reçu", "Total received"), tr("Total envoyé", "Total sent")].into_iter().enumerate() { case(ui, i, RichText::new(t).small().weak()); }
