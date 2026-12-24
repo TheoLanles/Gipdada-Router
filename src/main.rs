@@ -254,9 +254,10 @@ fn texte_long(ui: &mut egui::Ui, t: &str, max: f32) {
     ui.add(egui::Label::new(g).selectable(true));
 }
 
-/// Petit « Copié » à côté de ce qu'on vient de copier, pendant une seconde.
+/// Petit « Copié » à côté du curseur, pendant une seconde. Pas au bout de `pres_de` : un texte court peut occuper toute la largeur d'une carte.
 fn copier(ui: &egui::Ui, pres_de: egui::Rect, valeur: &str) {
     ui.ctx().copy_text(valeur.into());
+    let pres_de = ui.input(|i| i.pointer.interact_pos()).filter(|p| pres_de.contains(*p)).map_or(pres_de, |p| egui::Rect::from_x_y_ranges(p.x - 6.0..=p.x + 12.0, pres_de.y_range()));
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("copie"), (pres_de, Instant::now())));
 }
 
