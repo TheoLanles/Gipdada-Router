@@ -72,7 +72,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             if let Some(r) = e.radios.iter().find(|r| r.active && !r.ssid.is_empty() && r.cle.is_some()) { if bouton(ui, true, ic::QR, tr("QR code du Wi-Fi", "Wi-Fi QR code")).clicked() { qr = Some(cle_qr(r)); } }
             if let Some(on) = e.invite { if bouton(ui, libre, ic::INVITE, if on { tr("Éteindre le Wi-Fi invité", "Turn off guest Wi-Fi") } else { tr("Allumer le Wi-Fi invité", "Turn on guest Wi-Fi") }).clicked() { self.demander_invite(on); } }
-            if self.capacites().ports && bouton(ui, true, ic::BOUCLIER, tr("Ouvrir un port", "Open a port")).clicked() { vers = Some(Onglet::Ports); }
+            if self.capacites().ports && bouton(ui, true, ic::MONDE, tr("Ouvrir un port", "Open a port")).clicked() { vers = Some(Onglet::Ports); }
             if bouton(ui, true, ic::LIEN, tr("Sa page web", "Its web page")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(format!("http://{ip}/"))); }
             if self.redemarrable(e) && bouton(ui, self.fiches[i].repos(), ic::MARCHE, tr("Redémarrer…", "Restart…")).clicked() { self.demander_redemarrage(); }
         });

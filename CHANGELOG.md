@@ -1,5 +1,10 @@
 # Changelog
 
+## Non publié
+
+- Corrigé : en passant à un onglet voisin, les coins arrondis des cartes devenaient carrés un court instant.
+- Résumé : « Ouvrir un port » a l'icône des ports, et non plus celle du pare-feu.
+
 ## 0.8.0
 
 - Nouvel accueil : état d'Internet et débit en direct, appareils, Wi-Fi (invité et QR code), ports ouverts, pare-feu, et une partie « À savoir » (nouvel appareil, mise à jour, mot de passe attendu, horloge fausse, Wi-Fi sans mot de passe…).

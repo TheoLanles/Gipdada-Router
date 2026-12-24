@@ -487,6 +487,9 @@ impl Arrivee {
     }
 }
 
+/// Ce qu'une page en mouvement peut prendre de chaque côté sans toucher le menu ni le bord de la fenêtre.
+const MARGE: f32 = 18.0;
+
 /// Contenu qui glisse en fondu quand `cle` change, dans le sens où on se déplace : `rang` est sa place dans le menu (de haut en bas) ou parmi les onglets (`cote` : de gauche à droite).
 pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: impl std::hash::Hash + std::fmt::Debug, rang: usize, cote: bool, f: impl FnOnce(&mut Ui) -> R) -> R {
     let id = Id::unique(("entree", id));
@@ -498,13 +501,14 @@ pub fn entree<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, cle: i
     if t < 1.0 { ui.ctx().request_repaint(); }
     // Le mouvement ralentit à l'arrivée ; le fondu, plus court, laisse lire la page avant la fin.
     let (reste, voile) = ((1.0 - t).powi(4), (1.0 - t / 0.65).clamp(0.0, 1.0).powi(2) * 0.85);
-    let ecart = (a.sens * reste * if cote { 56.0 } else { 40.0 }).round();
+    // De côté, le trajet tient dans la marge de la page : plus loin, son bord couperait les coins arrondis des cartes.
+    let ecart = (a.sens * reste * if cote { MARGE - 2.0 } else { 40.0 }).round();
     let place = ui.available_rect_before_wrap();
     let zone = place.translate(if cote { vec2(ecart, 0.0) } else { vec2(0.0, ecart) });
     // Chaque page garde son propre défilement.
     ui.scope_builder(UiBuilder::new().scope_id(cle).max_rect(zone), |ui| {
         // En route, la page ne déborde ni sur le menu ni sur les onglets.
-        if t < 1.0 { ui.set_clip_rect(ui.clip_rect().intersect(place.expand2(vec2(18.0, 0.0)))); }
+        if t < 1.0 { ui.set_clip_rect(ui.clip_rect().intersect(place.expand2(vec2(MARGE, 0.0)))); }
         ui.multiply_opacity(1.0 - voile);
         f(ui)
     }).inner
