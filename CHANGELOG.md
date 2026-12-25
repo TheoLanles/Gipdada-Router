@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Nouveau logo : une maison avec une prise réseau, dans l'application et les installateurs.
 - Corrigé : en changeant d'onglet ou de page, les coins arrondis de la page et des cartes devenaient carrés un court instant.
 - Résumé : « Ouvrir un port » a l'icône des ports, et non plus celle du pare-feu.
 
