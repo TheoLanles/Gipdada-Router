@@ -396,7 +396,7 @@ mod tests {
         u.connecter("bon").unwrap();
         let e = Routeur::lire(&mut u).unwrap();
         // Un switch pas encore adopté n'est pas réglé par la console.
-        assert_eq!((e.principal, e.info("Allumé depuis"), e.geres), (false, duree(93600).as_str(), vec!["192.168.1.3".to_string()]));
+        assert_eq!((e.principal, e.info("Allumé depuis"), e.geres.clone()), (false, duree(93600).as_str(), vec!["192.168.1.3".to_string()]));
     }
 
     /// Un UniFi OS Server répond sur un autre port qu'une console.
