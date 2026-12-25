@@ -1,15 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
 <defs>
-<linearGradient id="murs" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#A9DAFF"/><stop offset="1" stop-color="#4A9BF0"/></linearGradient>
-<linearGradient id="toit" gradientUnits="userSpaceOnUse" x1="40" y1="30" x2="216" y2="140"><stop offset="0" stop-color="#3B8DF2"/><stop offset="1" stop-color="#0F4BB0"/></linearGradient>
-<linearGradient id="prise" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0A2C66"/><stop offset="1" stop-color="#123F8C"/></linearGradient>
-<linearGradient id="or" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD978"/><stop offset="1" stop-color="#F2B134"/></linearGradient>
-<filter id="flou" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
-<clipPath id="corps"><path d="M128 40L216 118V210A24 24 0 0 1 192 234H64A24 24 0 0 1 40 210V118Z"/></clipPath>
+<linearGradient id="loin" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#B4E0FF"/><stop offset="1" stop-color="#79BFFB"/></linearGradient>
+<linearGradient id="milieu" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#6BB5FA"/><stop offset="1" stop-color="#3A8BEB"/></linearGradient>
+<linearGradient id="pres" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#2F7FE6"/><stop offset="1" stop-color="#1A5DC8"/></linearGradient>
+<linearGradient id="box" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#2B72DE"/><stop offset="1" stop-color="#1149AC"/></linearGradient>
 </defs>
-<path d="M128 40L216 118V210A24 24 0 0 1 192 234H64A24 24 0 0 1 40 210V118Z" fill="url(#murs)"/>
-<path d="M30 130L128 44L226 130" clip-path="url(#corps)" fill="none" stroke="#0B3A86" stroke-opacity=".45" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" filter="url(#flou)"/>
-<path d="M30 118L128 32L226 118" fill="none" stroke="url(#toit)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M104 128H152A6 6 0 0 1 158 134V144H170A8 8 0 0 1 178 152V200A8 8 0 0 1 170 208H86A8 8 0 0 1 78 200V152A8 8 0 0 1 86 144H98V134A6 6 0 0 1 104 128Z" fill="url(#prise)"/>
-<path d="M92 208V184A5 5 0 0 1 102 184V208ZM113 208V184A5 5 0 0 1 123 184V208ZM133 208V184A5 5 0 0 1 143 184V208ZM154 208V184A5 5 0 0 1 164 184V208Z" fill="url(#or)"/>
+<path d="M20 156a108 108 0 0 1 216 0Z" fill="url(#loin)"/>
+<path d="M54 156a74 74 0 0 1 148 0Z" fill="url(#milieu)"/>
+<path d="M88 156a40 40 0 0 1 80 0Z" fill="url(#pres)"/>
+<rect x="12" y="142" width="232" height="76" rx="26" fill="url(#box)"/>
+<circle cx="54" cy="180" r="12" fill="#BDE4FF"/>
+<circle cx="90" cy="180" r="12" fill="#BDE4FF"/>
 </svg>
