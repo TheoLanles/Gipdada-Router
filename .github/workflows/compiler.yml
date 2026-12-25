@@ -1,6 +1,6 @@
 name: Compiler
 
-# À chaque PR et à chaque étiquette : essais et installateurs, à télécharger dans l'onglet Actions.
+# À chaque PR et à chaque étiquette : essais et installateurs, à télécharger dans l'onglet Actions (pendant un jour pour une PR).
 # Une étiquette v1.2.3 : en plus, une version publiée avec son passage de CHANGELOG.md.
 on:
   push:
@@ -52,11 +52,14 @@ jobs:
           name: installateurs
           path: target/installateurs/*
           if-no-files-found: error
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 1 }}
       - uses: actions/upload-artifact@v4
         with:
           name: essais-arm
           path: target/essais-arm/essais.exe
           if-no-files-found: error
+          # Sert seulement à la tâche suivante.
+          retention-days: 1
 
   # Sur un vrai Windows ARM : les essais, puis l'installateur doit poser la version ARM64.
   essayer-arm:
