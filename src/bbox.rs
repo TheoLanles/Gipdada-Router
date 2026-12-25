@@ -443,7 +443,7 @@ impl Bbox {
     fn numero(&mut self, mac: &str) -> Res<String> { Ok(txt(&self.appareil(mac)?.ok_or(tr("Appareil inconnu de la Bbox", "Device unknown to the Bbox"))?["id"])) }
 
     fn lire_appareils(&mut self, e: &mut Etat) -> Res<()> {
-        // Un appareil retiré de la box laisse une ligne vide.
+        // Un appareil retiré de la box laisse une ligne vide. Un appareil sans adresse est donné en 0.0.0.0.
         e.clients = self.appareils()?.iter().filter(|h| !txt(&h["macaddress"]).is_empty()).map(|h| {
             let actif = vrai(&h["active"]);
             let bail = nombre(&h["lease"]).filter(|s| *s > 0).map(duree).unwrap_or_default();
@@ -451,10 +451,11 @@ impl Bbox {
             let details = [("Type", texte(&h["informations"]["type"])), ("Fabricant", texte(&h["informations"]["manufacturer"])), ("Modèle", texte(&h["informations"]["model"])),
                 ("Adresses IPv6", liste(&h["ip6address"]).map(|a| txt(&a["ipaddress"])).collect::<Vec<_>>().join("\n")), ("Première connexion", date(&h["firstseen"])), ("Dernière connexion", vu), ("Bail DHCP", bail)];
             Client {
-                nom: texte(&h["hostname"]), ip: txt(&h["ipaddress"]), mac: txt(&h["macaddress"]).to_uppercase(), lien: liaison(&txt(&h["link"]), &txt(&h["wireless"]["band"])),
+                nom: texte(&h["hostname"]), ip: Some(txt(&h["ipaddress"])).filter(|i| i != "0.0.0.0").unwrap_or_default(), mac: txt(&h["macaddress"]).to_uppercase(), lien: liaison(&txt(&h["link"]), &txt(&h["wireless"]["band"])),
                 signal: nombre(&h["wireless"]["rssi0"]).filter(|s| actif && *s < 0), actif, details: details.into_iter().filter(|d| !d.1.is_empty()).map(|(k, v)| (k.into(), v)).collect(), ..Default::default()
             }
-        }).collect();
+        // Hors ligne, sans nom ni adresse : rien ne permet de savoir ce que c'est.
+        }).filter(|c| c.actif || !c.nom.is_empty() || !c.ip.is_empty()).collect();
         // Facultatif : tous les modèles n'ont pas cette page.
         if let Ok(r) = self.lire("wireless/repeater") { par_repeteur(&r, &mut e.clients); }
         Ok(())
@@ -643,6 +644,8 @@ mod tests {
                 {"id": 7, "active": 1, "hostname": "nas", "ipaddress": "192.168.1.9", "macaddress": "02:00:00:00:00:01", "link": "Ethernet", "wireless": {"band": "", "rssi0": 0}, "informations": {"type": "Serveur NAS"}, "firstseen": "2025-12-15T13:57:48+0100", "lastseen": 0, "lease": 0},
                 {"id": 8, "active": 1, "hostname": "Télé salon", "ipaddress": "192.168.1.8", "macaddress": "02:00:00:00:00:02", "link": "Wifi 5Legacy", "wireless": {"band": "5", "rssi0": "-61"}, "lease": 3700},
                 {"id": 10, "active": 1, "hostname": "Répéteur", "ipaddress": "192.168.1.7", "macaddress": "02:00:00:00:00:10", "link": "Wifi BH", "wireless": {"band": 6, "rssi0": "-67"}, "informations": {"type": "Répéteur Wi-Fi"}},
+                {"id": 11, "active": 0, "hostname": "", "ipaddress": "0.0.0.0", "macaddress": "02:00:00:00:00:11", "link": "Offline"},
+                {"id": 12, "active": 0, "hostname": "imprimante", "ipaddress": "0.0.0.0", "macaddress": "02:00:00:00:00:12", "link": "Offline"},
                 {"id": 9, "active": 0, "hostname": "", "ipaddress": "", "macaddress": "", "link": "Offline"}]}}),
             _ => return None,
         })
@@ -668,7 +671,9 @@ mod tests {
         assert_eq!((e.regles[1].id.as_str(), e.regles[1].origine.as_str()), ("upnp TCP 51413", "upnp"));
         assert!(e.parefeu.as_ref().is_some_and(|p| p.ping4 && p.upnp && p.dmz.is_none()));
         assert_eq!((e.plage_dhcp.as_str(), e.reservations[0].ip.as_str()), ("192.168.1.10 à 192.168.1.200", "192.168.1.9"));
-        assert_eq!(e.clients.iter().map(|c| (c.nom.as_str(), c.lien.as_str(), c.signal)).collect::<Vec<_>>(), [("nas", "Câble", None), ("Télé salon", "Wi-Fi 5", Some(-71)), ("Répéteur", "Wi-Fi 6", Some(-66))]);
+        assert_eq!(e.clients.iter().filter(|c| c.actif).map(|c| (c.nom.as_str(), c.lien.as_str(), c.signal)).collect::<Vec<_>>(), [("nas", "Câble", None), ("Télé salon", "Wi-Fi 5", Some(-71)), ("Répéteur", "Wi-Fi 6", Some(-66))]);
+        // Sans adresse : gardé s'il a un nom, sinon retiré.
+        assert_eq!(e.clients.iter().filter(|c| !c.actif).map(|c| (c.nom.as_str(), c.ip.as_str())).collect::<Vec<_>>(), [("imprimante", "")]);
         let detail = |i: usize, k: &str| e.clients[i].details.iter().find(|d| d.0 == k).map_or("", |d| d.1.as_str());
         assert_eq!((detail(0, "Débit de la liaison"), detail(0, "Norme Wi-Fi"), detail(1, "Débit de la liaison"), detail(1, "Norme Wi-Fi"), detail(1, "Borne Wi-Fi")), ("1 Gb/s", "", "650 Mb/s", "802.11ac", "Répéteur"));
         assert_eq!((e.clients[1].borne.as_str(), e.clients[2].borne.as_str(), detail(2, "Appareils connectés"), detail(2, "Logiciel")), ("02:00:00:00:00:10", "", "2", "SG_1"));
