@@ -148,7 +148,11 @@ impl UniFi {
             let s = &p["system-stats"];
             e.infos = vec![("Modèle".into(), format!("Ubiquiti {}", txt(&p["model"]))), ("Nom".into(), txt(&p["name"])), ("Logiciel".into(), txt(&p["version"])), ("Allumé depuis".into(), duree(nombre(&p["uptime"]).unwrap_or(0)))];
             for (n, k) in [("Processeur", "cpu"), ("Mémoire utilisée", "mem")] { let v = txt(&s[k]); if !v.is_empty() { e.infos.push((n.into(), format!("{v} %"))); } }
-        } else { e.infos = vec![("Modèle".into(), "Ubiquiti UniFi".into())]; }
+        } else {
+            e.infos = vec![("Modèle".into(), "Ubiquiti UniFi".into())];
+            // Sans passerelle UniFi, la durée est celle de la console.
+            if let Some(n) = self.lire_site("stat/sysinfo").ok().and_then(|s| nombre(&s[0]["uptime"])).filter(|n| *n > 0) { e.infos.push(("Allumé depuis".into(), duree(n))); }
+        }
         e.infos.push(("Rôle".into(), if e.principal { "Routeur principal" } else { "Réplique : la box principale gère Internet et les adresses" }.into()));
         if e.principal {
             if let Ok(s) = self.lire_site("stat/health") {
@@ -160,6 +164,7 @@ impl UniFi {
         }
         e.infos.retain(|i| !i.1.is_empty());
         e.prises = prises(&appareils);
+        e.geres = elements(&appareils).filter(|d| !est_passerelle(d) && d["adopted"] != false).map(|d| txt(&d["ip"])).filter(|i| !i.is_empty()).collect();
 
         let radios: Vec<&Value> = elements(&appareils).flat_map(|d| elements(&d["radio_table"])).collect();
         // Chaque réseau Wi-Fi est réglé une fois pour toutes les bornes.
@@ -377,6 +382,21 @@ mod tests {
             let e = Routeur::lire(&mut u).unwrap();
             assert!(e.regles.is_empty() && e.reservations.is_empty());
         }
+    }
+
+    /// Une console seule, derrière la box d'un opérateur.
+    #[test]
+    fn sans_passerelle() {
+        let port = serveur(|_, c, _| (200, json!({"meta": {"rc": "ok"}, "data": match c.rsplit("default/").next().unwrap() {
+            "stat/device" => json!([{"type": "usw", "model": "US8", "name": "Bureau", "mac": "02:00:00:00:00:03", "ip": "192.168.1.3", "state": 1, "adopted": true}, {"type": "usw", "model": "US8", "mac": "02:00:00:00:00:04", "ip": "192.168.1.4", "adopted": false}]),
+            "stat/sysinfo" => json!([{"uptime": 93600, "version": "9.0.1"}]),
+            _ => json!([]),
+        }}).to_string()));
+        let mut u = UniFi { base: format!("http://127.0.0.1:{port}"), os: true, ..UniFi::new("127.0.0.1") };
+        u.connecter("bon").unwrap();
+        let e = Routeur::lire(&mut u).unwrap();
+        // Un switch pas encore adopté n'est pas réglé par la console.
+        assert_eq!((e.principal, e.info("Allumé depuis"), e.geres), (false, duree(93600).as_str(), vec!["192.168.1.3".to_string()]));
     }
 
     /// Un UniFi OS Server répond sur un autre port qu'une console.

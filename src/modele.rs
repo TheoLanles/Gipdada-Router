@@ -310,6 +310,8 @@ pub struct Etat {
     /// Jamais écrit sur le disque : ce sont les appels de la famille.
     #[serde(skip)]
     pub telephone: Option<Telephone>,
+    /// Adresses des switchs et des bornes que cette console règle déjà.
+    pub geres: Vec<String>,
     pub avertissements: Vec<String>,
 }
 
