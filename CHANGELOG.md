@@ -2,9 +2,9 @@
 
 ## Non publié
 
+- Corrigé : en changeant d'onglet ou de page, les coins arrondis de la page et des cartes devenaient carrés un court instant.
 - Découverte : seuls les appareils qui gèrent la connexion Internet sont proposés par UPnP. Les ponts Philips Hue n'apparaissent plus.
 - Bbox : l'adresse « 0.0.0.0 » n'est plus affichée, ni les appareils hors ligne sans nom ni adresse.
-- Corrigé : en changeant d'onglet ou de page, les coins arrondis de la page et des cartes devenaient carrés un court instant.
 - Résumé : « Ouvrir un port » a l'icône des ports, et non plus celle du pare-feu.
 
 ## 0.8.0
