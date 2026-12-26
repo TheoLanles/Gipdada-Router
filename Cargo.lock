@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "gipdada-router"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "eframe",
  "egui_extras",

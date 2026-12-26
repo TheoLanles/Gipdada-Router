@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 0.8.1
 
 - Nouveau logo dans le style de Windows 11 : une box et ses ondes Wi-Fi, dans l'application et les installateurs.
 - Un nouveau logo apparaît aussi sur l'app épinglée à la barre des tâches ou au menu Démarrer.
