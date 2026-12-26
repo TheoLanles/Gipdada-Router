@@ -8,6 +8,7 @@
 - Résumé : « Ouvrir un port » a l'icône des ports, et non plus celle du pare-feu.
 - UniFi : un switch ou une borne déjà réglé par une console ajoutée n'est plus proposé à part dans la découverte.
 - UniFi : durée d'allumage affichée aussi pour une console sans passerelle UniFi.
+- F5 relit tous les routeurs connectés, avec l'avancement en bas de la page.
 
 ## 0.8.0
 
