@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Nouveau logo dans le style de Windows 11 : une box et ses ondes Wi-Fi, dans l'application et les installateurs.
 - Corrigé : en changeant d'onglet ou de page, les coins arrondis de la page et des cartes devenaient carrés un court instant.
 - Découverte : seuls les appareils qui gèrent la connexion Internet sont proposés par UPnP. Les ponts Philips Hue n'apparaissent plus.
 - Bbox : l'adresse « 0.0.0.0 » n'est plus affichée, ni les appareils hors ligne sans nom ni adresse.
