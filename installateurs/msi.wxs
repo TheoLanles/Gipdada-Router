@@ -28,7 +28,8 @@
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="Raccourci" Guid="B1E0C6A3-9A8F-4F0C-8A87-1C61D8C0A2B5">
-        <Shortcut Id="Menu" Name="Gipdada-Router" Target="[DOSSIER]Gipdada-Router.exe" WorkingDirectory="DOSSIER" Icon="icone.ico" />
+        <!-- Icône du programme : une copie gérée par le .msi changerait de place à chaque version, et une épingle la perdrait. -->
+        <Shortcut Id="Menu" Name="Gipdada-Router" Target="[DOSSIER]Gipdada-Router.exe" WorkingDirectory="DOSSIER" />
         <RegistryValue Root="HKMU" Key="Software\Gipdada\Router" Name="Raccourci" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>

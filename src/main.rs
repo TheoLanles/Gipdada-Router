@@ -23,6 +23,7 @@ mod modele;
 mod nmap;
 mod openwrt;
 mod partage;
+mod raccourcis;
 mod reglages;
 mod reseau;
 mod pages;
@@ -705,6 +706,7 @@ impl App {
         let reglages = Reglages::lire();
         langue::choisir(reglages.langue);
         journal::ouvrir(reglages.garder_journal);
+        raccourcis::suivre_logo();
         noter(Niveau::Info, "App", f!("Démarrage, version {}" => "Starting, version {}", env!("CARGO_PKG_VERSION")));
         let args: Vec<String> = std::env::args().collect();
         if let [_, a, bilan] = &args[..] { if a == "--apres-maj" {

@@ -30,6 +30,8 @@ UninstallDisplayIcon={app}\{#Nom}.exe
 WizardStyle=modern
 WizardSmallImageFile=..\ressources\icone.png
 WizardImageFile=..\ressources\exe-fond.png
+; Fin d'installation : Windows relit les icônes, au cas où le logo a changé.
+ChangesAssociations=yes
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
