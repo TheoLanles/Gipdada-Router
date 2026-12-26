@@ -48,7 +48,7 @@
 | Indicator lights | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Ports of a switch: on or off, name, speed, VLAN | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | 3Com |
 | Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 3Com |
-| **Tested on a real device** | Livebox 5 | API reading only ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | reading only | 3Com switch, reading |
+| **Tested on a real device** | Livebox 5 | Wi-Fi 7 Bbox, reading ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | UniFi OS Server, reading | ❌ | Mi Router 4A | ❌ | ❌ | reading only | 3Com switch, reading |
 
 1. Connection status and public IP address only.
 2. Devices on this router's own Wi-Fi only.
@@ -67,7 +67,7 @@
 
 **Known limitations**
 
-- On real devices, reading and renaming are the main functions verified so far. Support for Bbox, Freebox, SFR Box, OpenWrt as main router, Ubiquiti UniFi, ASUS, FRITZ!Box and MikroTik is based on their documentation and has only been tested with simulated routers (for the Bbox, using answers taken from a real one). Feedback from real models is welcome in the [Issues](../../../issues).
+- On real devices, reading and renaming are the main functions verified so far. The Bbox and UniFi OS Server have been tried for real, for reading; their settings have only been tested with simulated routers. Support for Freebox, SFR Box, OpenWrt as main router, ASUS, FRITZ!Box and MikroTik is based on their documentation and has only been tested with simulated routers. Feedback from real models is welcome in the [Issues](../../../issues).
 - "Others": TP-Link, Netgear and any router with UPnP enabled.
 - A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
 - Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address. Wi-Fi repeaters appear on the map with their devices, read-only.

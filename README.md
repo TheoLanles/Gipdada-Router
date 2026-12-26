@@ -71,10 +71,11 @@ Livebox, Bbox, Freebox, box SFR, OpenWrt, UniFi, ASUS, Xiaomi, FRITZ!Box, MikroT
 | Livebox | Livebox 5 |
 | Xiaomi MiWiFi | Mi Router 4A |
 | OpenWrt | Xiaomi AX3000T, en point d'accès |
-| Bbox | Bbox Wi-Fi 7, lecture de l'API seulement |
+| Bbox | Bbox Wi-Fi 7, en lecture |
+| Ubiquiti UniFi | UniFi OS Server, en lecture |
 | Switchs gérés | 3Com, en lecture |
 | Autres, par UPnP | Lecture seulement |
-| Freebox, box SFR, UniFi, ASUS, FRITZ!Box, MikroTik | Pas encore : routeurs simulés seulement |
+| Freebox, box SFR, ASUS, FRITZ!Box, MikroTik | Pas encore : routeurs simulés seulement |
 
 Le [tableau complet](docs/routeurs-fr.md) dit ce qui marche sur chaque routeur, et les limites connues.
 

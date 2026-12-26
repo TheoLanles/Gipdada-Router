@@ -48,7 +48,7 @@
 | Voyants | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Ports d'un switch : marche, nom, vitesse, VLAN | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | 3Com |
 | Redémarrer | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 3Com |
-| **Testé sur un appareil réel** | Livebox 5 | lecture de l'API seulement ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | lecture seulement | Switch 3Com, en lecture |
+| **Testé sur un appareil réel** | Livebox 5 | Bbox Wi-Fi 7, en lecture ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | UniFi OS Server, en lecture | ❌ | Mi Router 4A | ❌ | ❌ | lecture seulement | Switch 3Com, en lecture |
 
 1. État de la connexion et adresse IP publique seulement.
 2. Appareils en Wi-Fi sur ce routeur seulement.
@@ -67,7 +67,7 @@
 
 **Limites connues**
 
-- Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La prise en charge de la Bbox, de la Freebox, des box SFR, d'OpenWrt en routeur principal et des routeurs Ubiquiti UniFi, ASUS, FRITZ!Box et MikroTik repose sur leur documentation et n'a été testée qu'avec des routeurs simulés (pour la Bbox, à partir de réponses relevées sur une vraie box). Les retours sur des modèles réels sont bienvenus dans les [Issues](../../../issues).
+- Sur les appareils réels, la lecture et le changement de nom sont les fonctions principalement vérifiées. La Bbox et UniFi OS Server ont été essayés en vrai, en lecture ; leurs réglages n'ont été testés qu'avec des routeurs simulés. La prise en charge de la Freebox, des box SFR, d'OpenWrt en routeur principal et des routeurs ASUS, FRITZ!Box et MikroTik repose sur leur documentation et n'a été testée qu'avec des routeurs simulés. Les retours sur des modèles réels sont bienvenus dans les [Issues](../../../issues).
 - « Autres » : TP-Link, Netgear et toute box dont l'UPnP est activé.
 - Un routeur dont la page ne répond qu'en HTTPS n'est pas encore reconnu, sauf la Bbox et les consoles UniFi.
 - Bbox : la connexion se fait en HTTPS, avec vérification du certificat ; un ancien modèle qui ne répondrait qu'en HTTP n'est pas géré. Le blocage d'Internet n'est pas proposé, car la box l'applique par un planning commun à plusieurs appareils. Un nouveau nom est conservé sur le PC, car l'enregistrer sur la box fixerait aussi l'adresse IP de l'appareil. Les répéteurs Wi-Fi apparaissent sur la carte avec leurs appareils, en lecture seule.
