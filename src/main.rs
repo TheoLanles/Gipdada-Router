@@ -484,6 +484,12 @@ impl Fiche {
 
     fn connecter(&mut self) { self.envoyer(Cmd::Connecter(self.c.utilisateur(), self.mdp.clone())); }
 
+    /// Relit tout, et le montre dans la barre du bas. Une lecture automatique déjà en route devient visible, sans repartir de zéro.
+    fn actualiser(&mut self) {
+        if !self.connecte { return; }
+        if self.occupe { self.discret = false; } else { self.envoyer(Cmd::Lire); }
+    }
+
     fn capacites(&self) -> Capacites { capacites(&self.c.genre, self.etat.as_ref().is_some_and(|e| e.principal)) }
 
     fn envoyer(&mut self, c: Cmd) {
@@ -738,6 +744,11 @@ impl App {
     fn avancer(&mut self) { if let Some(p) = self.apres.pop() { self.avant.push(std::mem::replace(&mut self.page, p)); self.page_ouverte(); } }
 
     fn page_ouverte(&mut self) { self.filtre.clear(); self.telecharge = None; self.qr = None; self.qr_image = None; self.montres.clear(); self.contour = false; }
+
+    /// F5 relit tous les routeurs connectés. La touche gardée enfoncée ne compte qu'une fois.
+    fn touche_actualiser(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::F5, pressed: true, repeat: false, .. }))) { for f in &mut self.fiches { f.actualiser(); } }
+    }
 
     /// Boutons latéraux de la souris, ou Alt + flèches. Une fenêtre ouverte se ferme d'abord.
     fn historique(&mut self, ctx: &egui::Context) {
@@ -1042,7 +1053,7 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.label(titre(tr("Routeurs", "Routers")));
-            rangee(ui, ic::ACTUALISER, tr("Actualisation automatique", "Automatic refresh"), tr("« Jamais » : l'app relit un routeur quand tu cliques sur Actualiser.", "\"Never\": the app reads a router again when you click Refresh."), |ui| {
+            rangee(ui, ic::ACTUALISER, tr("Actualisation automatique", "Automatic refresh"), tr("« Jamais » : l'app relit un routeur quand tu cliques sur Actualiser ou appuies sur F5.", "\"Never\": the app reads a router again when you click Refresh or press F5."), |ui| {
                 for (s, t) in [(0, tr("Jamais", "Never")), (900, "15 min"), (INTERVALLE, "5 min"), (180, "3 min")] {
                     if choix(ui, r.actualisation == s, true, t).clicked() { r.actualisation = s; }
                 }
@@ -1839,6 +1850,7 @@ impl eframe::App for App {
             match r { Some(url) => ctx.open_url(egui::OpenUrl::new_tab(url)), None => self.sans_page = Some(ip) }
         }
         self.historique(ctx);
+        self.touche_actualiser(ctx);
         if self.sortie.0.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
             self.sortie = (Some(Instant::now()), reseau::passerelle().map(|a| a.to_string()), reseau::voisins().into_iter().map(|(a, m)| (a.to_string(), m)).collect());
         }
@@ -1968,7 +1980,7 @@ impl App {
                     }
                     if ui.button(RichText::new(tr("Retirer ce routeur…", "Remove this router…")).color(rouge())).clicked() { self.retrait = Some(i); ui.close(); }
                 });
-                if f.connecte && ui.add_enabled(!f.travaille(), egui::Button::new(icone(ic::ACTUALISER, 14.0))).on_hover_text(tr("Actualiser", "Refresh")).clicked() { f.envoyer(Cmd::Lire); }
+                if f.connecte && ui.add_enabled(!f.travaille(), egui::Button::new(icone(ic::ACTUALISER, 14.0))).on_hover_text(tr("Actualiser (F5 : tous les routeurs)", "Refresh (F5: all routers)")).clicked() { f.actualiser(); }
             });
         });
         if nom.is_some() {
@@ -2174,6 +2186,29 @@ mod tests {
         let m = [10.0, 50.0, 120.0];
         assert_eq!([(0, 40.0), (0, 60.0), (0, 500.0), (2, 60.0), (2, -5.0), (1, 50.0)].map(|(i, y)| place_voulue(&m, i, y)), [0, 1, 2, 2, 0, 1]);
     }
+    #[test]
+    fn actualiser_a_la_demande() {
+        let ((tx, demandes), (te, rx)) = (channel(), channel());
+        let mut f = Fiche { c: Config { id: "f5".into(), genre: "openwrt".into(), nom: "Essai".into(), ip: "192.168.1.1".into(), utilisateur: String::new() }, tx, rx, connecte: false, occupe: false, mdp: String::new(), retenir: false, etat: None, lu: None, ancien: false,
+            message: None, fait_le: Instant::now(), discret: false, attente: VecDeque::new(), debits: Debits { releve: None, vus: vec![], en_cours: false, prochain: Instant::now() } };
+        // Pas connecté : rien n'est demandé.
+        f.actualiser();
+        assert!(demandes.try_recv().is_err() && !f.travaille());
+        f.connecte = true;
+        f.actualiser();
+        assert!(matches!(demandes.try_recv(), Ok(Cmd::Lire)) && f.travaille());
+        // Lecture en cours : pas de deuxième demande.
+        f.actualiser();
+        assert!(demandes.try_recv().is_err());
+        // Lecture automatique, cachée : elle devient visible.
+        f.occupe = false;
+        te.send(Evt::Debut).unwrap();
+        f.recevoir();
+        assert!(f.occupe && !f.travaille());
+        f.actualiser();
+        assert!(demandes.try_recv().is_err() && f.travaille());
+    }
+
     #[test]
     fn commande_entre_deux_lectures() {
         let ((tx, rx), (te, re), (tj, rj)) = (channel(), channel(), channel());
