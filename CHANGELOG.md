@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Bbox : le logo Bouygues Telecom remplace l'icône générique.
+
 ## 0.8.1
 
 - Nouveau logo dans le style de Windows 11 : une box et ses ondes Wi-Fi, dans l'application et les installateurs.

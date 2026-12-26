@@ -6,16 +6,16 @@ macro_rules! svg { ($n:literal) => { ImageSource::Bytes { uri: concat!("bytes://
 
 /// Marque d'après le pilote, sinon d'après un mot du nom.
 fn marque(genre: &str, nom: &str) -> Option<&'static str> {
-    match genre { "livebox" => return Some("orange"), "freebox" => return Some("free"), "openwrt" => return Some("openwrt"), "miwifi" => return Some("xiaomi"), "sfr" | "bbox" => return None, "asus" => return Some("asus"), "fritz" => return Some("fritzbox"), "mikrotik" => return Some("mikrotik"), "unifi" => return Some("unifi"), _ => {} }
+    match genre { "livebox" => return Some("orange"), "freebox" => return Some("free"), "openwrt" => return Some("openwrt"), "miwifi" => return Some("xiaomi"), "bbox" => return Some("bouygues"), "sfr" => return None, "asus" => return Some("asus"), "fritz" => return Some("fritzbox"), "mikrotik" => return Some("mikrotik"), "unifi" => return Some("unifi"), _ => {} }
     let n = nom.to_lowercase();
-    [("livebox", "orange"), ("freebox", "free"), ("openwrt", "openwrt"), ("xiaomi", "xiaomi"), ("tp-link", "tp-link"), ("tplink", "tp-link"), ("archer", "tp-link"), ("asus", "asus"), ("netgear", "netgear"), ("d-link", "d-link"),
+    [("livebox", "orange"), ("bbox", "bouygues"), ("freebox", "free"), ("openwrt", "openwrt"), ("xiaomi", "xiaomi"), ("tp-link", "tp-link"), ("tplink", "tp-link"), ("archer", "tp-link"), ("asus", "asus"), ("netgear", "netgear"), ("d-link", "d-link"),
      ("linksys", "linksys"), ("zyxel", "zyxel"), ("ubiquiti", "unifi"), ("unifi", "unifi"), ("mikrotik", "mikrotik"), ("routeros", "mikrotik"), ("tenda", "tenda"), ("fritz!box", "fritzbox"), ("gl.inet", "glinet"), ("gl-", "glinet"), ("huawei", "huawei")]
         .iter().find(|m| n.contains(m.0)).map(|m| m.1)
 }
 
 fn source(m: &str) -> Option<ImageSource<'static>> {
     Some(match (m, clair()) {
-        ("orange", _) => svg!("orange"), ("free", _) => svg!("free"), ("openwrt", _) => svg!("openwrt"), ("xiaomi", _) => svg!("xiaomi"), ("tp-link", _) => svg!("tp-link"), ("asus", _) => svg!("asus"),
+        ("orange", _) => svg!("orange"), ("bouygues", _) => svg!("bouygues-symbole"), ("free", _) => svg!("free"), ("openwrt", _) => svg!("openwrt"), ("xiaomi", _) => svg!("xiaomi"), ("tp-link", _) => svg!("tp-link"), ("asus", _) => svg!("asus"),
         ("netgear", true) => svg!("netgear"), ("netgear", false) => svg!("netgear-sombre"), ("d-link", _) => svg!("d-link"), ("linksys", _) => svg!("linksys"), ("zyxel", _) => svg!("zyxel"), ("unifi", _) => svg!("unifi"),
         ("mikrotik", true) => svg!("mikrotik"), ("mikrotik", false) => svg!("mikrotik-sombre"), ("tenda", _) => svg!("tenda"),
         ("fritzbox", true) => svg!("fritzbox"), ("fritzbox", false) => svg!("fritzbox-sombre"), ("glinet", true) => svg!("glinet"), ("glinet", false) => svg!("glinet-sombre"), ("huawei", _) => svg!("huawei"),
@@ -47,7 +47,7 @@ mod tests {
     use super::*;
     #[test]
     fn marques() {
-        assert_eq!([("livebox", "Salon"), ("upnp", "Archer C50"), ("upnp", "Bbox"), ("sfr", "Box SFR"), ("", "FRITZ!Box")].map(|(g, n)| marque(g, n)), [Some("orange"), Some("tp-link"), None, None, Some("fritzbox")]);
-        for m in ["orange", "free", "openwrt", "xiaomi", "tp-link", "asus", "netgear", "d-link", "linksys", "zyxel", "unifi", "mikrotik", "tenda", "fritzbox", "glinet", "huawei"] { assert!(source(m).is_some(), "{m}"); }
+        assert_eq!([("livebox", "Salon"), ("upnp", "Archer C50"), ("upnp", "Bbox"), ("bbox", "Salon"), ("sfr", "Box SFR"), ("", "FRITZ!Box")].map(|(g, n)| marque(g, n)), [Some("orange"), Some("tp-link"), Some("bouygues"), Some("bouygues"), None, Some("fritzbox")]);
+        for m in ["orange", "bouygues", "free", "openwrt", "xiaomi", "tp-link", "asus", "netgear", "d-link", "linksys", "zyxel", "unifi", "mikrotik", "tenda", "fritzbox", "glinet", "huawei"] { assert!(source(m).is_some(), "{m}"); }
     }
 }

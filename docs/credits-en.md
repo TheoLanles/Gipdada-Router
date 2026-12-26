@@ -6,7 +6,7 @@
 
 - **[Nmap](https://nmap.org)**: device scans. © Nmap Software LLC, under the [Nmap Public Source License](https://nmap.org/npsl/). Nmap is a trademark of Nmap Software LLC. This project runs the program installed on the PC; it is neither affiliated with Nmap nor endorsed by its authors.
 - **[Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)** (Homarr Labs): brand logos, under [Apache 2.0](../ressources/routeurs/LICENSE).
-- **[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Bouygues_Telecom_201x_logo.svg)**: Bouygues Telecom logo in the README, marked as public domain.
+- **[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Bouygues_Telecom_201x_logo.svg)**: Bouygues Telecom logo, marked as public domain.
 - **[egui](https://github.com/emilk/egui)**: the interface, and the other Rust libraries listed in [Cargo.toml](../Cargo.toml).
 - **[Inno Setup](https://jrsoftware.org/isinfo.php)** and **[WiX](https://wixtoolset.org)**: the installers.
 
