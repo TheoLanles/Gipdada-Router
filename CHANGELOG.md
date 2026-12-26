@@ -6,6 +6,8 @@
 - Découverte : seuls les appareils qui gèrent la connexion Internet sont proposés par UPnP. Les ponts Philips Hue n'apparaissent plus.
 - Bbox : l'adresse « 0.0.0.0 » n'est plus affichée, ni les appareils hors ligne sans nom ni adresse.
 - Résumé : « Ouvrir un port » a l'icône des ports, et non plus celle du pare-feu.
+- UniFi : un switch ou une borne déjà réglé par une console ajoutée n'est plus proposé à part dans la découverte.
+- UniFi : durée d'allumage affichée aussi pour une console sans passerelle UniFi.
 
 ## 0.8.0
 

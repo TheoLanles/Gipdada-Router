@@ -890,7 +890,9 @@ impl App {
         let bouton_retirer = |ui: &mut egui::Ui| ui.button(tr("Retirer", "Remove")).on_hover_text(tr("Oublie ce routeur et ses identifiants, sans le modifier", "Forgets this router and its credentials, without changing it")).clicked();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if let Some(x) = &self.recherche.erreur { ui.colored_label(rouge(), x); }
-            for t in &self.recherche.trouves {
+            // Un switch ou une borne se règle depuis sa console, déjà ajoutée : inutile de le proposer à part.
+            let geres: Vec<&String> = self.fiches.iter().filter_map(|f| f.etat.as_ref()).flat_map(|e| &e.geres).collect();
+            for t in self.recherche.trouves.iter().filter(|t| !geres.contains(&&t.ip) || self.fiches.iter().any(|f| f.c.ip == t.ip)) {
                 carte(ui, |ui| ui.horizontal(|ui| {
                     logos::logo(ui, t.genre.unwrap_or(""), &format!("{} {}", t.nom, t.detail));
                     ui.add_space(6.0);

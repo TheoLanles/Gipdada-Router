@@ -33,13 +33,17 @@ fn fabricant(id: &Val) -> &'static str {
     }
 }
 
+/// Un switch UniFi ne donne pas son fabricant, mais son modèle : « US-8, 7.6.11, Linux 3.6.5 ».
+fn marque(fabricant: &'static str, texte: &str) -> &'static str { if fabricant.is_empty() && ["US-", "USW"].iter().any(|m| texte.starts_with(m)) && texte.contains("Linux") { "UniFi" } else { fabricant } }
+
 /// Ce qu'on peut dire d'un switch qui répond à la communauté d'usine. None : pas un switch, ou SNMP fermé.
 pub fn identite(ip: &str) -> Option<(String, String)> { reconnaitre(Snmp::new(ip, 161, "public", Duration::from_millis(450))?) }
 
 fn reconnaitre(mut s: Snmp) -> Option<(String, String)> {
     if !s.repond() || s.get(&[PONT])?[0].nombre()? < 4 { return None; }
     let v = s.get(&SYSTEME)?;
-    let (marque, texte) = (fabricant(&v[1]), v[0].texte());
+    let texte = v[0].texte();
+    let marque = marque(fabricant(&v[1]), &texte);
     let nom = if marque.is_empty() { "Switch".to_string() } else { format!("Switch {marque}") };
     Some((nom, texte.chars().take(90).collect()))
 }
@@ -355,6 +359,12 @@ mod tests {
     use crate::snmp::{essais::serveur, oid};
 
     fn texte(t: &str) -> Val { Val::Octets(t.into()) }
+
+    #[test]
+    fn switch_unifi() {
+        assert_eq!(["US-8, 7.6.11.17272, Linux 3.6.5", "USW-Lite-8-PoE, 7.0.50, Linux 4.4.153", "Linux nas 6.1"].map(|t| super::marque("", t)), ["UniFi", "UniFi", ""]);
+        assert_eq!(super::marque("HP", "US-8, Linux"), "HP");
+    }
 
     #[test]
     fn pages_reconnues() {
