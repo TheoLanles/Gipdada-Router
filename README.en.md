@@ -1,189 +1,89 @@
-# Gipdada-Router
+<p align="center">
+  <img src="ressources/icone.png" width="128" alt="Gipdada-Router logo">
+</p>
 
-<img src="ressources/icone.png" width="96" alt="Gipdada-Router logo">
+<h1 align="center">Gipdada-Router</h1>
 
-🇫🇷 [Français](README.md) · 🇬🇧 English
+<p align="center"><b>Your box, routers and switches in a single Windows application.</b></p>
 
-**A Windows application to manage the Livebox 5 and other home routers, without waiting in front of the screen.**
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/stevSTANY/Gipdada-Router?label=version&color=1f5fd0" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-1f5fd0" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-1f5fd0" alt="MIT licence"></a>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>Download</b></a> · <a href="docs/routeurs-en.md">Supported routers</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.md">Français</a>
+</p>
+
+<img src="docs/accueil-en.png" alt="Home page">
+
+- **Immediate display**: the last known state is shown on opening.
+- **Changes in a row**: the application sends them one by one, so you don't have to wait for the router.
+- **Independent routers**: a slow device does not block the others.
+- **Windows 11 style**: light or dark theme, in English or French.
 
 ## Overview
 
-The web interface of the Livebox 5 (the router of the French provider Orange) is slow: each setting has to be validated by the box before moving on to the next one, which means a wait after every change.
+The screenshots show a fictitious network.
 
-Gipdada-Router was designed to address this:
-
-- **Immediate display.** The last known state is shown on opening, while the application queries the box in the background.
-- **Queue.** Changes can be made one after another without waiting: the application sends them one by one, in order, and reports when each is complete.
-- **Independent handling.** Each router is processed separately: a slow device blocks neither the window nor the others.
-
-The time the Livebox needs to apply a setting is unchanged; only the wait in front of the screen disappears.
-
-The project now supports other routers. A Livebox is not required: a Bbox, a Freebox or an OpenWrt router alone is enough. The full list is in [Supported routers](#supported-routers).
-
-The application is written in [Rust](https://www.rust-lang.org): a lightweight native program, with no embedded browser.
-
-## Interface
-
-The application follows the style of the Windows 11 interface: Mica and Mica Alt effects, system icons and fonts, Windows accent colour, light and dark themes. A plain background without transparency is also available; it is used automatically when transparency effects are turned off in Windows. The interface is available in English and French.
-
-The screenshots below show a fictitious network.
-
-**Home**
-
-Internet status, key figures and anything that needs attention, without opening the router pages.
-
-![Home page](docs/accueil-en.png)
-
-**Network map**
-
-![Network map](docs/carte-en.png)
-
-**Wi-Fi: QR code, password, guest network, bands and channels**
-
-![Wi-Fi page](docs/wifi-en.png)
-
-**Ports open from the Internet**
-
-![Port configuration](docs/ports-en.png)
-
-**Router summary: key figures, update and Ethernet port traffic**
-
-![Router summary](docs/resume-en.png)
-
-**3Com switch ports: status, VLAN, traffic and settings**
-
-![Switch ports](docs/switch-en.png)
-
-**Livebox call log**
-
-![Call log](docs/telephone-en.png)
-
-## Supported routers
-
-✅ yes · ❌ no · ➖ not applicable
-
-|  | Livebox | Bbox | Freebox | SFR Box | OpenWrt, main router | OpenWrt, access point | Ubiquiti UniFi | ASUS | Xiaomi MiWiFi | FRITZ!Box | MikroTik | Others, through UPnP | Managed switches, through SNMP |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| Status and information | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ ¹ | ✅ |
-| Connected devices, map | ✅ | ✅ | ✅ | ✅ ² | ✅ | ✅ ² | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
-| Rename a device on the router ³ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Block Internet for a device | ✅ | ❌ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | Wi-Fi only | ✅ | ✅ | ❌ | ❌ |
-| Wake-on-LAN | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ❌ | ❌ |
-| Turn Wi-Fi on or off | ✅ | ✅ | ✅ | ✅ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ✅ ⁴ | ❌ | ➖ |
-| Guest Wi-Fi | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ➖ |
-| Change the Wi-Fi channel | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
-| Change the Wi-Fi name and password | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
-| Hide the Wi-Fi name | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
-| Wi-Fi security (WPA2, WPA3) | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Pair a device with WPS | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Wi-Fi schedule | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Guest Wi-Fi duration | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Wi-Fi power and channel width | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ➖ |
-| Nearby Wi-Fi networks | ❌ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Disconnect a device from the Wi-Fi | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Wi-Fi QR code and password | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ➖ |
-| Open and close ports | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ✅ | ✅ | ✅ | ➖ |
-| Disable a rule without deleting it | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ➖ |
-| Edit a port that is already open | ✅ ¹¹ | ✅ ¹¹ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ ¹¹ | ✅ ¹¹ ⁶ | ✅ ¹¹ | ✅ | ✅ ¹¹ | ➖ |
-| IPv6 openings | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Firewall level | ✅ | ❌ | ❌ | ❌ | ❌ | ➖ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Custom firewall rules | ✅ | ❌ | ❌ | ❌ | ✅ | ➖ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ➖ |
-| Ping answer, DMZ | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ✅ | DMZ ⁶ | ❌ | ✅ | ❌ | ➖ |
-| Turn UPnP on or off | ✅ | ✅ | ✅ | ❌ | ✅ ⁵ | ➖ | ❌ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |
-| Reserved addresses (DHCP) | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ✅ | ✅ | ✅ ⁶ | ❌ | ✅ | ❌ | ➖ |
-| Range of addresses handed out | ✅ | ✅ | ✅ | ❌ | ✅ | ➖ | ❌ | ❌ | ✅ ⁶ | ❌ | ❌ | ❌ | ➖ |
-| DynDNS | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Backup, restart history | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Wi-Fi standards supported | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ ⁷ | ✅ | ✅ | ❌ | ➖ |
-| Ethernet ports: speed, live traffic | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | plugged in or not | ✅ ⁸ | ✅ | ❌ | ✅ |
-| Call log (read-only) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Router name | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Router update: search, installation | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Backup of the settings on the PC | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| TV boxes: link, signal, status | ✅ | ✅ ¹⁰ | ✅ | ✅ ¹⁰ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ➖ |
-| Wi-Fi repeaters and their devices | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ➖ |
-| Services, router log, time zone | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | time zone | ❌ | ❌ | ❌ | ❌ |
-| Indicator lights | ✅ ¹² | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Ports of a switch: on or off, name, speed, VLAN | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | 3Com |
-| Restart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | 3Com |
-| **Tested on a real device** | Livebox 5 | API reading only ⁹ | ❌ | ❌ | ❌ | Xiaomi AX3000T | ❌ | ❌ | Mi Router 4A | ❌ | ❌ | reading only | 3Com switch, reading |
-
-1. Connection status and public IP address only.
-2. Devices on this router's own Wi-Fi only.
-3. When the router cannot store a name, the application can store it on the PC.
-4. Band by band; on UniFi, network by network.
-5. If the `miniupnpd` package is installed.
-6. When the Xiaomi router is the main router, not an access point.
-7. Depending on the model.
-8. All ports counted together.
-9. Formats taken from a Wi-Fi 7 Bbox (F@st5696b). Settings have not been tried on a real one yet.
-10. Recognised by their type or name; the router does not say whether they are on or on standby.
-11. The old rule is deleted, then created again with the changes; if that fails, the old one is put back.
-12. Livebox 6 and 7 only.
-
-**Managed switches (HP, Dell, 3Com, Cisco…)**: the application finds them on the network and shows their ports, speed, traffic, errors and the devices plugged into each port. SNMP (v1 or v2c) must be enabled for reading on the switch. With the account of a 3Com switch, it can also turn a port on or off, change its name, speed and VLAN, and restart the switch. It uses SSH, or Telnet (not encrypted) when SSH is not available. Other brands are only read. Tried for real on a 3Com switch, for reading; changes have only been tried on a simulated switch.
-
-**Known limitations**
-
-- On real devices, reading and renaming are the main functions verified so far. Support for Bbox, Freebox, SFR Box, OpenWrt as main router, Ubiquiti UniFi, ASUS, FRITZ!Box and MikroTik is based on their documentation and has only been tested with simulated routers (for the Bbox, using answers taken from a real one). Feedback from real models is welcome in the [Issues](../../issues).
-- "Others": TP-Link, Netgear and any router with UPnP enabled.
-- A router whose page only answers over HTTPS is not recognised yet, except the Bbox and UniFi consoles.
-- Bbox (Bouygues Telecom): the connection uses HTTPS and the certificate is verified; an older model that only answered over HTTP is not supported. Blocking Internet is not offered, because the box applies it through a schedule shared by several devices. A new name is stored on the PC, because saving it on the box would also fix the device's IP address. Wi-Fi repeaters appear on the map with their devices, read-only.
-- Ubiquiti: UniFi consoles, UniFi OS Server (port 11443) and standalone controller (port 8443), with a local administrator account without two-factor authentication. EdgeRouter and airMAX are not supported. The console's certificate is not verified, because the console signs it itself.
-- Telephone: the application only displays the call log and the state of the line. It contains no command to call, ring or delete a call.
-- TV boxes and repeaters: read-only. The application sends no remote-control key and does not wake a TV box on standby. Only the detection of an Orange TV box by a Livebox 5 has been checked on real hardware; repeaters of other brands have only been tried on simulated routers.
-- Router update: the date and the search were read on real hardware, but installation has only been tried on simulated routers. The Livebox cannot search without installing. On OpenWrt, the new software is built by the official OpenWrt service with the packages already installed, and its checksum is verified before installation.
-- The application asks for confirmation before any action that causes an interruption.
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/carte-en.png" alt="Network map"><br><b>Network map</b><br>Who is connected to which router.</td>
+    <td width="50%" valign="top"><img src="docs/wifi-en.png" alt="Wi-Fi"><br><b>Wi-Fi</b><br>QR code, password, guest network, bands and channels.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/ports-en.png" alt="Ports"><br><b>Ports</b><br>What is open from the Internet, and to which device.</td>
+    <td width="50%" valign="top"><img src="docs/resume-en.png" alt="Summary"><br><b>Summary</b><br>Key figures, update and Ethernet port traffic.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/switch-en.png" alt="Switch"><br><b>Switch</b><br>Status, VLAN and traffic of each port.</td>
+    <td width="50%" valign="top"><img src="docs/telephone-en.png" alt="Calls"><br><b>Calls</b><br>The call log of the Livebox.</td>
+  </tr>
+</table>
 
 ## Installation
 
-Two installers are available in the [latest release](../../releases/latest), for 64-bit Windows 10 and 11:
+For Windows 10 and 11, 64-bit.
 
-- `…-setup.exe`: classic installer, for x64 and ARM64 PCs (the right version is chosen automatically)
-- `…-x64.msi`: Windows Installer package, x64 version only (its screens are in French); on an ARM PC with Windows 11, it runs through emulation
+1. Download the `setup.exe` file from the [latest version](../../releases/latest).
+2. Run it. If Windows shows a warning, select "More info", then "Run anyway": the files are not signed.
+3. In the application, click **Find my routers**.
 
-Installation can cover the whole PC (default, requires an administrator account) or the current user only. As the files are not signed, Windows SmartScreen may display a warning: select "More info", then "Run anyway".
+## Supported routers
 
-On first launch, the **Find my routers** button detects the devices on the network. The desired routers can then be added and their credentials entered. The language follows Windows and can be changed in the settings.
+<p align="center">
+  <img src="ressources/routeurs/orange.svg" height="36" alt="Livebox">&nbsp;&nbsp;&nbsp;
+  <img src="ressources/routeurs/bouygues.svg" height="36" alt="Bbox, Bouygues Telecom">&nbsp;&nbsp;&nbsp;
+  <img src="ressources/routeurs/free.svg" height="36" alt="Freebox">&nbsp;&nbsp;&nbsp;
+  <img src="ressources/routeurs/openwrt.svg" height="36" alt="OpenWrt">&nbsp;&nbsp;&nbsp;
+  <img src="ressources/routeurs/unifi.svg" height="36" alt="UniFi">&nbsp;&nbsp;&nbsp;
+  <img src="ressources/routeurs/asus.svg" height="36" alt="ASUS">&nbsp;&nbsp;&nbsp;
+  <img src="ressources/routeurs/xiaomi.svg" height="36" alt="Xiaomi">&nbsp;&nbsp;&nbsp;
+  <picture><source media="(prefers-color-scheme: dark)" srcset="ressources/routeurs/fritzbox-sombre.svg"><img src="ressources/routeurs/fritzbox.svg" height="36" alt="FRITZ!Box"></picture>&nbsp;&nbsp;&nbsp;
+  <picture><source media="(prefers-color-scheme: dark)" srcset="ressources/routeurs/mikrotik-sombre.svg"><img src="ressources/routeurs/mikrotik.svg" height="36" alt="MikroTik"></picture>
+</p>
 
-The application checks for a new version at startup and then every 6 hours, downloads it in the background and compares its checksum with the one from GitHub and the one in `SHA256SUMS.txt`. Data is always preserved. Installation depends on the initial choice:
+Livebox, Bbox, Freebox, SFR Box, OpenWrt, UniFi, ASUS, Xiaomi, FRITZ!Box, MikroTik, managed switches through SNMP and other routers through UPnP.
 
-- **for the current user**: the update installs by itself when the application closes, or immediately with the button shown on the left;
-- **for the whole PC**: the button starts the installation, because Windows asks for an administrator's approval.
+| Router | Tested on a real device |
+| --- | --- |
+| Livebox | Livebox 5 |
+| Xiaomi MiWiFi | Mi Router 4A |
+| OpenWrt | Xiaomi AX3000T, as an access point |
+| Bbox | Wi-Fi 7 Bbox, API reading only |
+| Managed switches | 3Com, reading |
+| Others, through UPnP | Reading only |
+| Freebox, SFR Box, UniFi, ASUS, FRITZ!Box, MikroTik | Not yet: simulated routers only |
 
-Automatic updates can be turned off in the settings.
+The [full table](docs/routeurs-en.md) shows what works on each router, and the known limits.
 
-Each release contains a `SHA256SUMS.txt` file. To check a downloaded installer: run `Get-FileHash file.exe` in PowerShell and compare the result.
+## Learn more
 
-## Data and privacy
-
-The application only communicates with the routers and devices on the local network, except for the update check on GitHub, which can be turned off in the settings.
-
-- Settings, last reads, log and scans: `%LOCALAPPDATA%\ControleReseau\`
-- Router passwords: Windows Credential Manager ("ControleReseau" service)
-- SSH keys of 3Com switches already seen: `ssh_connus`, in the first folder above. If a key changes, nothing is sent to the switch
-- Call log: displayed only, never saved on the PC.
-- Wi-Fi keys: never saved by the app. An image saved to Downloads stays there.
-
-## Scanning with Nmap
-
-The "Scan" page looks for a device's open ports with [Nmap](https://nmap.org), created by Gordon "Fyodor" Lyon and developed by the Nmap Project. Nmap must be installed separately: this project neither ships nor downloads it, and all other functions remain available without it. Scans must be limited to one's own network; the application only accepts local addresses.
-
-## Build
-
-```
-cargo test
-cargo build --release
-./installateurs/construire.ps1
-```
-
-`construire.ps1` downloads Inno Setup and WiX into `target/outils` without installing them, and needs .NET 6 or later. To add the ARM64 version: `cargo build --release --target aarch64-pc-windows-msvc`, then `construire.ps1 -ExeArm` followed by the path of the resulting executable. Updates come from this repository; setting `GITHUB_REPOSITORY=owner/project` when compiling chooses another one, and an empty value turns them off. The code and its comments are in French.
-
-Testing without touching the real data: variables `RESEAU_DOSSIER` (another folder) and `RESEAU_COFFRE` (another password vault).
-
-From a console, read-only, with the password in `RESEAU_MDP`: `gipdada-router --lire <livebox|openwrt|miwifi|freebox|sfr|asus|bbox|fritz|mikrotik|unifi|upnp|switch> <IP>`, and `gipdada-router --analyser <IP> [complet]`.
-
-Publishing a version: change `version` in `Cargo.toml`, run `cargo build`, write its section in `CHANGELOG.md`, then push the tag `v` followed by the same number. GitHub compiles, builds the installers and publishes.
+- [Supported routers, feature by feature](docs/routeurs-en.md)
+- [Installation, updates, data and Nmap](docs/installation-en.md)
+- [Build and publish](docs/compilation-en.md)
+- [Changelog](CHANGELOG.md)
 
 ## Contributing
 
@@ -191,15 +91,6 @@ Feedback and fixes are welcome in the [Issues](../../issues) and [Pull requests]
 
 - **[TheoLanles](https://github.com/TheoLanles)**: support for the Bbox and its repeaters, based on a Wi-Fi 7 Bbox, and for UniFi OS Server.
 
-## Credits
+## Credits and licence
 
-- **[Nmap](https://nmap.org)**: device scans. © Nmap Software LLC, under the [Nmap Public Source License](https://nmap.org/npsl/). Nmap is a trademark of Nmap Software LLC. This project runs the program installed on the PC; it is neither affiliated with Nmap nor endorsed by its authors.
-- **[Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)** (Homarr Labs): brand logos, under [Apache 2.0](ressources/routeurs/LICENSE).
-- **[egui](https://github.com/emilk/egui)**: the interface, and the other Rust libraries listed in [Cargo.toml](Cargo.toml).
-- **[Inno Setup](https://jrsoftware.org/isinfo.php)** and **[WiX](https://wixtoolset.org)**: the installers.
-
-Livebox and Orange, Bbox and Bouygues Telecom, Freebox and Free, SFR, OpenWrt, Ubiquiti UniFi, ASUS, Xiaomi, FRITZ!Box, MikroTik and the other names and logos belong to their owners. They are only used to recognise the routers. This project is not affiliated with any of these brands.
-
-## Licence
-
-[MIT](LICENSE) for this project's code. Nmap and the logos keep their own.
+Written in [Rust](https://www.rust-lang.org) with [egui](https://github.com/emilk/egui). Code under the [MIT](LICENSE) licence. The projects used and the brands are listed in the [credits](docs/credits-en.md). This project is not affiliated with any of the brands mentioned.
