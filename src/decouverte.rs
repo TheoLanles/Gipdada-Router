@@ -36,7 +36,7 @@ impl Recherche {
         let (tx, rx) = channel();
         self.rx = Some(rx);
         thread::spawn(move || {
-            let upnp = { let tx = tx.clone(); thread::spawn(move || for (ip, url) in crate::upnp::chercher(None) { let _ = tx.send(Evt::Trouve(par_upnp(&ip.to_string(), &url))); }) };
+            let upnp = { let tx = tx.clone(); thread::spawn(move || for (ip, url) in crate::upnp::chercher(None) { if let Some(t) = par_upnp(&ip.to_string(), &url) { let _ = tx.send(Evt::Trouve(t)); } }) };
             let suivant = Arc::new(AtomicUsize::new(0));
             let fils: Vec<_> = (0..64).map(|_| {
                 let (tx, suivant, reveiller, adresses) = (tx.clone(), suivant.clone(), reveiller.clone(), adresses.clone());
@@ -82,9 +82,9 @@ impl Recherche {
     }
 }
 
-fn par_upnp(ip: &str, url: &str) -> Trouve {
-    let (nom, modele) = crate::upnp::identite(url).unwrap_or((tr("Routeur", "Router").into(), String::new()));
-    Trouve { ip: ip.into(), genre: Some("upnp"), nom, detail: f!("{}Réglage des ports seulement, par UPnP" => "{}Port management only, through UPnP", if modele.is_empty() { String::new() } else { format!("{modele}. ") }) }
+fn par_upnp(ip: &str, url: &str) -> Option<Trouve> {
+    let (nom, modele) = crate::upnp::identite(url)?;
+    Some(Trouve { ip: ip.into(), genre: Some("upnp"), nom, detail: f!("{}Réglage des ports seulement, par UPnP" => "{}Port management only, through UPnP", if modele.is_empty() { String::new() } else { format!("{modele}. ") }) })
 }
 
 /// Vérifie une adresse tapée à la main.
@@ -92,7 +92,7 @@ pub fn verifier(ip: &str) -> Res<Trouve> {
     let Some(adresse) = ip.parse::<Ipv4Addr>().ok().filter(|i| i.is_private()) else { return Err(tr("Tape une adresse de la maison, par exemple 192.168.1.1", "Type a home network address, for example 192.168.1.1").into()) };
     let vu = reconnaitre(ip).filter(|t| t.genre.is_some_and(|g| g != "switch")).or_else(|| crate::switch::identite(ip).map(|(nom, detail)| Trouve { ip: ip.into(), genre: Some("switch"), nom, detail })).or_else(|| reconnaitre(ip));
     if vu.as_ref().is_none_or(|t| t.genre.is_none()) {
-        if let Some(u) = crate::upnp::chercher(Some(adresse)).get(&adresse) { return Ok(par_upnp(ip, u)); }
+        if let Some(t) = crate::upnp::chercher(Some(adresse)).get(&adresse).and_then(|u| par_upnp(ip, u)) { return Ok(t); }
     }
     match vu {
         Some(t) if t.genre.is_some() => Ok(t),

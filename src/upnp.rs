@@ -32,9 +32,11 @@ pub fn chercher(seulement: Option<Ipv4Addr>) -> BTreeMap<Ipv4Addr, String> {
 
 fn hote(url: &str) -> Option<Ipv4Addr> { url.strip_prefix("http://")?.split(['/', ':']).next()?.parse().ok() }
 
-/// Nom et modèle annoncés par la passerelle.
+/// Nom et modèle annoncés par la passerelle. Rien si l'appareil ne gère pas la connexion Internet :
+/// certains, comme les ponts Philips Hue, répondent à toutes les recherches UPnP.
 pub fn identite(url: &str) -> Option<(String, String)> {
     let x = lire_page(&agent(), url).ok()?;
+    if services(&x, url, internet).is_empty() { return None; }
     let d = roxmltree::Document::parse(&x).ok()?;
     let t = |n: &str| d.descendants().find(|e| e.tag_name().name() == n).and_then(|e| e.text()).unwrap_or("").trim().to_string();
     let modele = [t("manufacturer"), t("modelName")].join(" ").trim().to_string();
@@ -170,6 +172,14 @@ mod tests {
         assert_eq!(services(&x("/ctl"), b, internet)[0].1, "http://192.168.1.254:5000/ctl");
         assert_eq!(services(&x("http://192.168.1.254:80/c"), b, internet).len(), 1);
         assert!(services(&x("http://8.8.8.8/c"), b, internet).is_empty());
+    }
+
+    #[test]
+    fn seulement_les_passerelles() {
+        let vu = |genre: &'static str, service: &'static str| identite(&format!("http://127.0.0.1:{}/desc.xml", serveur(move |_, _, _| (200, format!("<root><device><deviceType>urn:schemas-upnp-org:device:{genre}:1</deviceType><friendlyName>Essai</friendlyName><manufacturer>Marque</manufacturer><modelName>M1</modelName>{service}</device></root>")))));
+        assert_eq!(vu("InternetGatewayDevice", "<serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></serviceList>"), Some(("Essai".into(), "Marque M1".into())));
+        // Un pont Philips Hue.
+        assert_eq!(vu("Basic", ""), None);
     }
 
     #[test]
