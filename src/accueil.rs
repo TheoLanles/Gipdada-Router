@@ -118,7 +118,7 @@ impl App {
                 self.internet(ui, i, &mut vers);
                 self.tuiles(ui, i, &mut vers);
             }
-            if self.a_savoir(ui, boite, &mut vers) { neufs = boite.and_then(|i| self.fiches[i].etat.as_ref()).map_or(vec![], |e| e.clients.iter().filter(|c| nouveau(c)).map(|c| c.mac.clone()).collect()); }
+            if self.a_savoir(ui, boite, &mut vers) { neufs = boite.and_then(|i| self.fiches[i].etat.as_deref()).map_or(vec![], |e| e.clients.iter().filter(|c| nouveau(c)).map(|c| c.mac.clone()).collect()); }
             self.mes_routeurs(ui, &mut vers);
         });
         if let Some(p) = vers { self.aller(p); }
@@ -130,7 +130,7 @@ impl App {
     fn internet(&self, ui: &mut egui::Ui, i: usize, vers: &mut Option<Page>) {
         let f = &self.fiches[i];
         let vide = Etat::default();
-        let e = f.etat.as_ref().unwrap_or(&vide);
+        let e = f.etat.as_deref().unwrap_or(&vide);
         let sait = self.sait_internet(i);
         let etat = e.info("Internet");
         let (c, t) = if !sait { (accent(), tr("Internet passe par ta box", "Internet goes through your main router").to_string()) }
@@ -188,7 +188,7 @@ impl App {
     fn tuiles(&mut self, ui: &mut egui::Ui, i: usize, vers: &mut Option<Page>) {
         let f = &self.fiches[i];
         let vide = Etat::default();
-        let e = f.etat.as_ref().unwrap_or(&vide);
+        let e = f.etat.as_deref().unwrap_or(&vide);
         let (id, k, sait) = (f.c.id.clone(), f.capacites(), self.sait_internet(i));
         let page = |o| Page::Routeur(id.clone(), o);
         let attente = if f.lu.is_some() || !(f.occupe || !k.clients && self.fiches.iter().any(|f| f.occupe)) { tr("Inconnu", "Unknown") } else { tr("Lecture…", "Reading…") };
@@ -210,17 +210,17 @@ impl App {
         let ligne = |ui: &mut egui::Ui, t: String, c: Option<Color32>| { let t = RichText::new(t).small(); ui.add(egui::Label::new(match c { Some(c) => t.color(c), None => t.weak() }).truncate()); };
         // (réseaux Wi-Fi de toute la maison, routeurs qui les donnent)
         let mut reseaux: Vec<&str> = vec![];
-        for r in self.fiches.iter().filter_map(|f| f.etat.as_ref()).flat_map(|e| &e.radios).filter(|r| r.active && !r.ssid.is_empty()) { if !reseaux.contains(&r.ssid.as_str()) { reseaux.push(&r.ssid); } }
-        let bornes = self.fiches.iter().filter_map(|f| f.etat.as_ref()).filter(|e| e.radios.iter().any(|r| r.active)).count();
+        for r in self.fiches.iter().filter_map(|f| f.etat.as_deref()).flat_map(|e| &e.radios).filter(|r| r.active && !r.ssid.is_empty()) { if !reseaux.contains(&r.ssid.as_str()) { reseaux.push(&r.ssid); } }
+        let bornes = self.fiches.iter().filter_map(|f| f.etat.as_deref()).filter(|e| e.radios.iter().any(|r| r.active)).count();
         // Le Wi-Fi se règle sur la box ; si elle n'en a pas, sur le premier routeur qui en a.
-        let wifi = std::iter::once(i).chain(0..self.fiches.len()).find(|n| self.fiches[*n].etat.as_ref().is_some_and(|e| !e.radios.is_empty()));
+        let wifi = std::iter::once(i).chain(0..self.fiches.len()).find(|n| self.fiches[*n].etat.as_deref().is_some_and(|e| !e.radios.is_empty()));
         let etroit = ui.available_width() < 860.0;
         let mut dessiner = |ui: &mut egui::Ui, n: usize| match n {
             0 => {
                 // Aucun routeur ne connaît tout le monde : sans la box, on additionne ce que chacun voit, sans compter deux fois.
                 let (sans_fil, total) = if k.clients { let l = || e.clients.iter().filter(|c| c.actif); (l().filter(|c| c.lien.starts_with("Wi-Fi")).count(), l().count()) } else { self.vus_partout() };
                 let lu = if k.clients { f.lu.is_some() || total > 0 } else { self.fiches.iter().any(|f| f.lu.is_some() || f.ancien) };
-                let faibles = self.fiches.iter().filter_map(|f| f.etat.as_ref()).flat_map(|e| &e.clients).filter(|c| c.actif && c.signal.is_some_and(|s| s < -75)).count();
+                let faibles = self.fiches.iter().filter_map(|f| f.etat.as_deref()).flat_map(|e| &e.clients).filter(|c| c.actif && c.signal.is_some_and(|s| s < -75)).count();
                 if tuile(ui, ic::APPAREILS, tr("Appareils", "Devices"), &if !lu { attente.into() } else if total == 0 { tr("Aucun", "None").into() } else if k.clients { f!("{total} connecté{}" => "{total} connected{}", if langue::anglais() { "" } else { pluriel(total) }) } else { f!("{total} vu{}" => "{total} seen{}", if langue::anglais() { "" } else { pluriel(total) }) }, encre(255), &mut |ui| {
                     if !lu { let n = e.clients.len(); if n > 0 { ligne(ui, f!("{n} déjà vus sur ce réseau" => "{n} seen before on this network"), None); } }
                     else if k.clients { ligne(ui, f!("{sans_fil} en Wi-Fi sur la box, {} autres" => "{sans_fil} on the router's Wi-Fi, {} others", total - sans_fil), None); } else { ligne(ui, f!("{sans_fil} en Wi-Fi, {} autres, par tes routeurs" => "{sans_fil} on Wi-Fi, {} others, through your routers", total - sans_fil), None); }
@@ -229,7 +229,7 @@ impl App {
             }
             1 => {
                 let Some(w) = wifi else { if tuile(ui, ic::WIFI, "Wi-Fi", if f.lu.is_some() { tr("Aucun", "None") } else { attente }, encre(255), &mut |_| ()) { *vers = Some(Page::Decouverte); } return; };
-                let (fw, ew) = (&self.fiches[w], self.fiches[w].etat.as_ref().unwrap_or(&vide));
+                let (fw, ew) = (&self.fiches[w], self.fiches[w].etat.as_deref().unwrap_or(&vide));
                 let nom = match reseaux.len() { 0 => tr("Éteint", "Off").to_string(), 1 => reseaux[0].into(), n => f!("{n} réseaux" => "{n} networks") };
                 if tuile(ui, ic::WIFI, "Wi-Fi", &nom, if reseaux.is_empty() { orange() } else { encre(255) }, &mut |ui| {
                     ligne(ui, if reseaux.len() > 1 { reseaux.join(", ") } else if bornes > 1 { f!("donné par {bornes} routeurs" => "from {bornes} routers") } else { ew.radios.iter().filter(|r| r.active).map(|r| bande(&r.bande)).collect::<Vec<_>>().join(", ") }, None);
@@ -304,7 +304,7 @@ impl App {
             let mut places = vec![];
             for f in &self.fiches {
                 let vide = Etat::default();
-                let e = f.etat.as_ref().unwrap_or(&vide);
+                let e = f.etat.as_deref().unwrap_or(&vide);
                 let r = carte_cliquable(ui, &f.c.id, |ui| {
                     // De droite à gauche : la place qui reste va au nom.
                     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 40.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {

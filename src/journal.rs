@@ -36,23 +36,32 @@ fn reecrire(l: &[Ligne]) {
     if let Some(f) = fichier() { let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f)); let _ = std::fs::write(f, encoder(l)); }
 }
 
+/// Rien à couper ni à réparer : le fichier peut rester tel quel. Sans retour à la ligne à la fin, la prochaine ligne se collerait à la dernière.
+fn intact(t: &str, lues: usize) -> bool { t.lines().count() == lues && (t.is_empty() || t.ends_with('\n')) }
+
 /// Au lancement : reprend le journal gardé sur le PC.
 pub fn ouvrir(garder: bool) {
     GARDER.store(garder, Ordering::Relaxed);
     if !garder { return; }
-    let l = fichier().and_then(|f| std::fs::read(f).ok()).map(|b| decoder(&String::from_utf8_lossy(&b))).unwrap_or_default();
-    reecrire(&l);
+    let t = fichier().and_then(|f| std::fs::read(f).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let l = decoder(&t);
+    if !intact(&t, l.len()) { reecrire(&l); }
     *lignes() = l;
 }
 
 /// Non : le fichier est effacé, le journal ne vit plus que le temps de la fenêtre.
 pub fn garder(oui: bool) {
+    // Personne ne note pendant ce temps, et ce qui attendait est déjà écrit : rien n'arrive après.
+    let l = lignes();
+    crate::disque::finir();
     GARDER.store(oui, Ordering::Relaxed);
-    if oui { reecrire(&lignes()); } else if let Some(f) = fichier() { let _ = std::fs::remove_file(f); }
+    if oui { reecrire(&l); } else if let Some(f) = fichier() { let _ = std::fs::remove_file(f); }
 }
 
 pub fn vider() {
-    lignes().clear();
+    let mut l = lignes();
+    crate::disque::finir();
+    l.clear();
     if let Some(f) = fichier() { let _ = std::fs::remove_file(f); }
 }
 
@@ -60,7 +69,8 @@ pub fn noter(niveau: Niveau, source: &str, texte: impl Into<String>) {
     let n = Ligne { t: secondes(), date: maintenant(), niveau, source: source.into(), texte: texte.into().split_whitespace().collect::<Vec<_>>().join(" ") };
     let mut l = lignes();
     if GARDER.load(Ordering::Relaxed) {
-        if let Some(mut f) = fichier().and_then(|f| std::fs::OpenOptions::new().create(true).append(true).open(f).ok()) { let _ = f.write_all(encoder(std::slice::from_ref(&n)).as_bytes()); }
+        let t = encoder(std::slice::from_ref(&n));
+        crate::disque::plus_tard(move || if let Some(mut f) = fichier().and_then(|f| std::fs::OpenOptions::new().create(true).append(true).open(f).ok()) { let _ = f.write_all(t.as_bytes()); });
     }
     l.push(n);
     let trop = l.len().saturating_sub(MAX);
@@ -119,5 +129,9 @@ mod tests {
         let r = decoder(&(encoder(&l) + "{\"date\":\"coup"));
         assert_eq!((r.len(), r[0].texte.as_str(), r[MAX - 1].texte.as_str()), (MAX, "n° 5 \"é\"", "n° 2004 \"é\""));
         assert_eq!(maintenant().len(), 19);
+        // Réécrit au lancement seulement s'il est abîmé ou trop long.
+        let propre = encoder(&l[..3]);
+        assert!(intact(&propre, 3) && intact("", 0));
+        assert!(!intact(&encoder(&l), MAX) && !intact(propre.trim_end(), 3) && !intact(&(propre + "{\"date\":\"coup\n"), 3));
     }
 }

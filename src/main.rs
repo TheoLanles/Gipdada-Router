@@ -7,8 +7,10 @@ mod comware;
 mod outils;
 mod barre;
 mod bbox;
+mod cadence;
 mod carte;
 mod decouverte;
+mod disque;
 mod equipements;
 mod freebox;
 mod fritz;
@@ -34,6 +36,7 @@ mod telephone;
 mod theme;
 mod unifi;
 mod upnp;
+mod vues;
 
 use crate::langue::{champ, f, tr};
 use eframe::egui::{self, Color32, RichText};
@@ -41,7 +44,7 @@ use egui_extras::{Column, TableBuilder};
 use barre::Info;
 use journal::{noter, Niveau};
 use modele::*;
-use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::mpsc::*, thread, time::{Duration, Instant, SystemTime}};
+use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::{mpsc::*, Arc}, thread, time::{Duration, Instant, SystemTime}};
 use theme::*;
 
 const NOM: &str = "Gipdada-Router";
@@ -102,7 +105,8 @@ struct Fiche {
     occupe: bool,
     mdp: String,
     retenir: bool,
-    etat: Option<Etat>,
+    /// Partagé avec la page affichée et ses calculs gardés : le lire à chaque image ne copie rien.
+    etat: Option<Arc<Etat>>,
     lu: Option<Instant>,
     /// L'état affiché vient du cache, pas encore de l'appareil.
     ancien: bool,
@@ -232,7 +236,7 @@ impl Config {
 
     fn mdp(&self) -> Option<String> { coffre(&self.id)?.get_password().ok() }
     fn oublier_mdp(&self) { for c in self.cles() { if let Some(c) = coffre(c) { let _ = c.delete_credential(); } } }
-    fn oublier_cache(&self) { for c in self.cles() { if let Some(f) = chemin_cache(c) { let _ = std::fs::remove_file(f); } } }
+    fn oublier_cache(&self) { disque::finir(); for c in self.cles() { if let Some(f) = chemin_cache(c) { let _ = std::fs::remove_file(f); } } }
 }
 
 /// Nouvelle place de l'élément `i` : il passe devant un voisin quand la souris dépasse le milieu de ce voisin.
@@ -321,7 +325,7 @@ fn chemin_cache(cle: &str) -> Option<PathBuf> { Some(dossier()?.join(format!("{c
 fn lire_cache(c: &Config) -> Option<Etat> { serde_json::from_slice(&std::fs::read(chemin_cache(&c.id)?).ok()?).ok() }
 
 /// Un cache raté n'empêche rien : l'app relit simplement la box.
-fn ecrire_cache(cle: &str, e: &Etat) { let _ = ecrire(&format!("{cle}.json"), e); }
+fn ecrire_cache(cle: &str, e: Etat) { let nom = format!("{cle}.json"); disque::plus_tard(move || { let _ = ecrire(&nom, &e); }); }
 
 /// Le routeur a rejeté le mot de passe. À ne pas confondre avec une « connexion refusée » : routeur éteint ou qui redémarre.
 fn mdp_refuse(x: &str) -> bool { (x.starts_with("Mot de passe") && x.contains("refusé")) || x.starts_with("Password rejected") }
@@ -461,7 +465,7 @@ impl Fiche {
         // Un fil par routeur : une box lente ne bloque ni la fenêtre ni les autres.
         thread::spawn(move || travailler(routeur, rx_cmd, tx_evt, depart, intervalle, || ctx.request_repaint(), SystemTime::now));
         let mut f = Self { c, tx, rx, connecte: false, occupe: false, mdp: String::new(),
-            retenir: true, ancien: cache.is_some(), etat: cache, lu: None, message: None, fait_le: Instant::now(), discret: false, attente: VecDeque::new(), debits: Debits { releve: None, vus: vec![], en_cours: false, prochain: Instant::now() } };
+            retenir: true, ancien: cache.is_some(), etat: cache.map(Arc::new), lu: None, message: None, fait_le: Instant::now(), discret: false, attente: VecDeque::new(), debits: Debits { releve: None, vus: vec![], en_cours: false, prochain: Instant::now() } };
         // Essais : RESEAU_FAUX montre chaque routeur enregistré comme connecté, avec un trafic et des appels inventés. Rien n'est envoyé.
         #[cfg(debug_assertions)]
         if std::env::var_os("RESEAU_FAUX").is_some() { f.simuler(); return f; }
@@ -475,7 +479,7 @@ impl Fiche {
     #[cfg(debug_assertions)]
     fn simuler(&mut self) {
         (self.connecte, self.ancien, self.lu, self.retenir) = (true, false, Some(Instant::now()), false);
-        let Some(e) = &mut self.etat else { return };
+        let Some(e) = self.etat.as_mut().map(Arc::make_mut) else { return };
         self.debits.en_cours = true;
         self.debits.releve = Some((Instant::now() + Duration::from_secs(3600), vec![]));
         self.debits.vus = e.prises.iter().enumerate().filter(|p| p.1.branchee).map(|(i, p)| (p.nom.clone(), 380e3 * (i % 3 + 1) as f64, 1.9e6 * (i % 4 + 1) as f64)).collect();
@@ -494,12 +498,12 @@ impl Fiche {
         if self.occupe { self.discret = false; } else { self.envoyer(Cmd::Lire); }
     }
 
-    fn capacites(&self) -> Capacites { capacites(&self.c.genre, self.etat.as_ref().is_some_and(|e| e.principal)) }
+    fn capacites(&self) -> Capacites { capacites(&self.c.genre, self.etat.as_deref().is_some_and(|e| e.principal)) }
 
     fn envoyer(&mut self, c: Cmd) {
         if let Cmd::Agir(a) = &c {
             noter(Niveau::Info, &self.c.nom, f!("Demande : {}" => "Request: {}", a.titre()));
-            if let Some(e) = &mut self.etat { a.anticiper(e); }
+            if let Some(e) = &mut self.etat { a.anticiper(Arc::make_mut(e)); }
             self.attente.push_back(a.clone());
         } else {
             self.occupe = true;
@@ -540,12 +544,12 @@ impl Fiche {
         for a in &self.attente { a.anticiper(&mut e); }
         // Le relevé en direct est plus récent que la dernière lecture complète.
         if let Some((_, l)) = self.debits.releve.as_ref().filter(|(t, _)| t.elapsed() < Duration::from_secs(60)) { e.prises = l.clone(); }
-        self.etat = Some(e);
+        self.etat = Some(Arc::new(e));
     }
 
     /// Le routeur ne retient pas ce que l'app a trouvé en cherchant une mise à jour : on garde ce qu'on savait, tant que la version est la même.
     fn garder_maj(&self, e: &mut Etat) {
-        let (Some(n), Some(v)) = (&mut e.maj, self.etat.as_ref().and_then(|e| e.maj.as_ref())) else { return };
+        let (Some(n), Some(v)) = (&mut e.maj, self.etat.as_deref().and_then(|e| e.maj.as_ref())) else { return };
         if n.version == v.version && n.nouvelle.is_empty() { (n.nouvelle, n.notes, n.autre) = (v.nouvelle.clone(), v.notes.clone(), v.autre.clone()); }
     }
 
@@ -559,7 +563,7 @@ impl Fiche {
                 Evt::Prises(l, t) => {
                     self.debits.en_cours = false;
                     self.debits.prochain = Instant::now() + if l.is_some() { self.rythme() } else { Duration::from_secs(60) };
-                    if let Some(l) = l { if let Some(e) = &mut self.etat { e.prises = l.clone(); } self.debits.noter(l, t); } else { self.debits.vus.clear(); }
+                    if let Some(l) = l { if let Some(e) = &mut self.etat { Arc::make_mut(e).prises = l.clone(); } self.debits.noter(l, t); } else { self.debits.vus.clear(); }
                 }
                 // Seulement au premier chargement : ensuite on garde l'ancien état complet à l'écran.
                 Evt::Partiel(s) => if self.lu.is_none() && !self.ancien { self.afficher(s); },
@@ -567,7 +571,8 @@ impl Fiche {
                     self.connecte = true;
                     self.message = None;
                     noter(Niveau::Ok, &self.c.nom, tr("Connecté", "Connected"));
-                    if self.retenir && !self.mdp.is_empty() {
+                    // Déjà dans le coffre : pas de nouvelle écriture à chaque lancement.
+                    if self.retenir && !self.mdp.is_empty() && self.c.mdp().as_ref() != Some(&self.mdp) {
                         if let Some(Err(x)) = coffre(&self.c.id).map(|c| c.set_password(&self.mdp)) {
                             noter(Niveau::Erreur, &self.c.nom, f!("Mot de passe non enregistré : {x}" => "Password not saved: {x}"));
                         }
@@ -586,7 +591,7 @@ impl Fiche {
                     self.garder_maj(&mut s);
                     noter(Niveau::Info, &self.c.nom, f!("Lecture terminée, {} appareil(s) connecté(s)" => "Read finished, {} device(s) connected", s.clients.iter().filter(|c| c.actif).count()));
                     for a in &s.avertissements { noter(Niveau::Attention, &self.c.nom, f!("Lecture partielle : {a}" => "Partial read: {a}")); }
-                    ecrire_cache(&self.c.id, &s); self.ancien = false; self.afficher(s); self.lu = Some(Instant::now());
+                    ecrire_cache(&self.c.id, s.clone()); self.ancien = false; self.afficher(s); self.lu = Some(Instant::now());
                     // Tout va bien de nouveau : ni l'erreur d'avant ni le dernier « fait » n'ont de raison de rester.
                     self.message = None;
                 }
@@ -601,7 +606,7 @@ impl Fiche {
                     self.message = Some((ok, m));
                     self.fait_le = Instant::now();
                 }
-                Evt::Relu(s) => if let Some(mut s) = s { self.garder_maj(&mut s); ecrire_cache(&self.c.id, &s); self.afficher(s); },
+                Evt::Relu(s) => if let Some(mut s) = s { self.garder_maj(&mut s); ecrire_cache(&self.c.id, s.clone()); self.afficher(s); },
             }
         }
     }
@@ -643,6 +648,11 @@ struct App {
     /// Dernier journal téléchargé, ou l'erreur.
     telecharge: Option<Res<PathBuf>>,
     fenetre: isize,
+    cadence: cadence::Cadence,
+    /// Dernière lecture des couleurs et de la transparence de Windows.
+    apparence_lue: Option<Instant>,
+    liste_gardee: vues::Garde<vues::CleListe, vues::Liste>,
+    carte_gardee: vues::Garde<vues::CleCarte, vues::Carte>,
     /// Fond à poser dès que la fenêtre est visible.
     fond_attendu: bool,
     /// Fond de Windows réellement affiché.
@@ -703,12 +713,12 @@ struct App {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    /// `avance` : réglages et journal, lus pendant que le pilote graphique se charge.
+    fn new(cc: &eframe::CreationContext<'_>, avance: thread::JoinHandle<Reglages>) -> Self {
         let ctx = &cc.egui_ctx;
         installer(ctx);
-        let reglages = Reglages::lire();
+        let reglages = avance.join().unwrap_or_else(|_| Reglages::lire());
         langue::choisir(reglages.langue);
-        journal::ouvrir(reglages.garder_journal);
         raccourcis::suivre_logo();
         noter(Niveau::Info, "App", f!("Démarrage, version {}" => "Starting, version {}", env!("CARGO_PKG_VERSION")));
         let args: Vec<String> = std::env::args().collect();
@@ -718,7 +728,7 @@ impl App {
         let fenetre = fenetre(cc);
         let fiches = lire_config().into_iter().map(|c| Fiche::new(c, reglages.intervalle(), ctx)).collect();
         let analyses = nmap::Analyses::new(reglages.garder_analyses);
-        let mut a = Self { fiches, page: Page::Accueil, avant: vec![], apres: vec![], recherche: Default::default(), ajout: String::new(), ajout_rx: None, ajout_erreur: None, retrait: None, tenu: None, mica: false, transparent: transparence(), theme: None, fond_attendu: false, fenetre, barre: Default::default(), problemes: false, telecharge: None, page_rx: None, sans_page: None,
+        let mut a = Self { fiches, page: Page::Accueil, avant: vec![], apres: vec![], recherche: Default::default(), ajout: String::new(), ajout_rx: None, ajout_erreur: None, retrait: None, tenu: None, mica: false, transparent: transparence(), theme: None, fond_attendu: false, fenetre, cadence: cadence::Cadence::new(fenetre), apparence_lue: None, liste_gardee: Default::default(), carte_gardee: Default::default(), barre: Default::default(), problemes: false, telecharge: None, page_rx: None, sans_page: None,
             #[cfg(debug_assertions)]
             gestes: 0,
             filtre: String::new(), tri_appels: Default::default(), montres: vec![], contour: false, viser: false, demande: None, detail: None, renommer: None, avance: Default::default(), noms: lire_noms(), maj: maj::Maj::new(), qr: None, en_carte: false, qr_image: None, hors_ligne: reglages.hors_ligne, reglages, dmz: String::new(), reserve: Default::default(),
@@ -778,7 +788,7 @@ impl App {
             .or_else(|| self.fiches.iter().position(|f| est_box(&f.c.genre))).or_else(|| self.fiches.iter().position(|f| f.capacites().local)).or_else(|| (!self.fiches.is_empty()).then_some(0))
     }
     /// Adresse du routeur qui mène vraiment à Internet : celui par où sort ce PC, sinon (VPN) celui que désignent les routeurs ajoutés.
-    fn sortie_ip(&self) -> Option<String> { sortie(self.sortie.1.as_deref(), &self.fiches.iter().map(|f| (&f.c, f.etat.as_ref())).collect::<Vec<_>>()) }
+    fn sortie_ip(&self) -> Option<String> { sortie(self.sortie.1.as_deref(), &self.fiches.iter().map(|f| (&f.c, f.etat.as_deref())).collect::<Vec<_>>()) }
     fn sortie_n(&self) -> Option<usize> { let ip = self.sortie_ip()?; self.fiches.iter().position(|f| f.c.ip == ip) }
 
     /// La vraie box Internet, si elle est dans l'app. Un PC qui sort par un autre appareil n'empêche pas de reconnaître une box du même réseau.
@@ -790,12 +800,12 @@ impl App {
     fn boite_ip(&self) -> String { self.boite().map(|f| f.c.ip.clone()).unwrap_or_default() }
     fn boite_libre(&self) -> bool { self.boite().is_some_and(Fiche::libre) }
     fn sur_principal(&self) -> bool { self.fiches.get(self.courant()).is_some_and(|f| f.capacites().clients) }
-    fn clients(&self) -> impl Iterator<Item = &Client> { self.boite().and_then(|f| f.etat.as_ref()).into_iter().flat_map(|e| &e.clients) }
+    fn clients(&self) -> impl Iterator<Item = &Client> { self.boite().and_then(|f| f.etat.as_deref()).into_iter().flat_map(|e| &e.clients) }
 
     /// (en Wi-Fi, total) des appareils actifs vus par au moins un routeur.
     fn vus_partout(&self) -> (usize, usize) {
         let mut l: HashMap<&str, bool> = HashMap::new();
-        for c in self.fiches.iter().filter_map(|f| f.etat.as_ref()).flat_map(|e| &e.clients).filter(|c| c.actif && !c.mac.is_empty()) { *l.entry(&c.mac).or_default() |= c.lien.starts_with("Wi-Fi"); }
+        for c in self.fiches.iter().filter_map(|f| f.etat.as_deref()).flat_map(|e| &e.clients).filter(|c| c.actif && !c.mac.is_empty()) { *l.entry(&c.mac).or_default() |= c.lien.starts_with("Wi-Fi"); }
         // Les routeurs eux-mêmes ne comptent pas.
         for m in self.fiches.iter().map(|f| &f.c.ip).chain(&self.sortie_ip()).filter_map(|ip| self.sortie.2.get(ip)) { l.remove(m.as_str()); }
         (l.values().filter(|x| **x).count(), l.len())
@@ -823,7 +833,7 @@ impl App {
     fn ouvrir_renommer(&mut self, c: &Client) {
         let ici = self.courant();
         let mut cibles = vec![(ici, true)];
-        cibles.extend((0..self.fiches.len()).filter(|i| *i != ici && self.fiches[*i].etat.as_ref().is_some_and(|e| e.clients.iter().any(|x| x.mac == c.mac))).map(|i| (i, false)));
+        cibles.extend((0..self.fiches.len()).filter(|i| *i != ici && self.fiches[*i].etat.as_deref().is_some_and(|e| e.clients.iter().any(|x| x.mac == c.mac))).map(|i| (i, false)));
         self.renommer = Some(Renommage { mac: c.mac.clone(), ancien: c.nom.clone(), nom: c.nom.clone(), cibles });
     }
 
@@ -852,6 +862,7 @@ impl App {
         if !self.fiches.iter().any(|f| f.c.id == id) {
             // Un routeur qu'on ajoute demande toujours ses identifiants : rien n'est repris d'avant.
             if let Some(x) = coffre(&id) { let _ = x.delete_credential(); }
+            disque::finir();
             if let Some(x) = chemin_cache(&id) { let _ = std::fs::remove_file(x); }
             noter(Niveau::Info, &c.nom, f!("Routeur ajouté ({})" => "Router added ({})", c.ip));
             self.fiches.push(Fiche::new(c, self.reglages.intervalle(), ctx));
@@ -907,7 +918,7 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if let Some(x) = &self.recherche.erreur { ui.colored_label(rouge(), x); }
             // Un switch ou une borne se règle depuis sa console, déjà ajoutée : inutile de le proposer à part.
-            let geres: Vec<&String> = self.fiches.iter().filter_map(|f| f.etat.as_ref()).flat_map(|e| &e.geres).collect();
+            let geres: Vec<&String> = self.fiches.iter().filter_map(|f| f.etat.as_deref()).flat_map(|e| &e.geres).collect();
             for t in self.recherche.trouves.iter().filter(|t| !geres.contains(&&t.ip) || self.fiches.iter().any(|f| f.c.ip == t.ip)) {
                 carte(ui, |ui| ui.horizontal(|ui| {
                     logos::logo(ui, t.genre.unwrap_or(""), &format!("{} {}", t.nom, t.detail));
@@ -1299,7 +1310,7 @@ impl App {
         let k = self.boite().map(Fiche::capacites).unwrap_or_default();
         let libre = self.boite_libre();
         let boite_ip = self.boite_ip();
-        let reservations = self.boite().and_then(|f| f.etat.as_ref()).map(|e| e.reservations.clone()).unwrap_or_default();
+        let reservations = self.boite().and_then(|f| f.etat.as_deref()).map(|e| e.reservations.clone()).unwrap_or_default();
         let reservee = reservations.iter().find(|r| r.mac == c.mac).map(|r| r.ip.clone());
         let mut fermer = false;
         let m = dialogue("appareil", ctx).show(ctx, |ui| {
@@ -1542,6 +1553,25 @@ impl App {
         };
         let masquee = seul.is_none() && ordre.first().is_some_and(|i| self.reglages.carte_sans.contains(&self.fiches[*i].c.id));
         if ordre.len() <= masquee as usize { ui.label(tr("Aucun routeur affiché : coche-en un dans le menu à droite.", "No router shown: tick one in the menu on the right.")); return; }
+        let cle = vues::CleCarte { commun: self.cle(), seul, sans: self.reglages.carte_sans.clone() };
+        let vue = self.carte_gardee.lire(&cle).unwrap_or_else(|| { let v = self.calculer_carte(seul, &ordre, masquee); self.carte_gardee.garder(cle, v) });
+        let repeteurs = &vue.repeteurs;
+        let q = self.filtre.trim().to_lowercase();
+        let clic = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| carte::dessiner(ui, &vue.noeuds, &q)).inner;
+        match clic {
+            Some(carte::Clic::Appareil(c)) => { let ip = c.ip.clone(); self.detail = Some((*c, ip)); }
+            // Un répéteur n'a pas de page à lui : sa fiche d'appareil.
+            Some(carte::Clic::Routeur(id)) if repeteurs.iter().any(|r| r.mac == id) => if let Some(c) = repeteurs.iter().find(|r| r.mac == id).cloned() { let ip = c.ip.clone(); self.detail = Some((c, ip)); },
+            Some(carte::Clic::Routeur(id)) if id.is_empty() => self.aller(Page::Decouverte),
+            // Depuis la carte d'un routeur, on passe à la carte de l'autre.
+            Some(carte::Clic::Routeur(id)) => if seul.is_none() { self.aller(Page::Routeur(id, Onglet::Resume)) } else if self.choisi().is_some_and(|i| self.fiches[i].c.id != id) { self.aller(Page::Routeur(id, Onglet::Appareils)) },
+            _ => {}
+        }
+    }
+
+    /// Place chaque appareil chez son routeur. `ordre` : la box d'abord ; `masquee` : elle sert au calcul, sans être montrée.
+    /// Tout ce qui est lu ici doit être dans `vues::CleCarte`.
+    fn calculer_carte(&self, seul: Option<usize>, ordre: &[usize], masquee: bool) -> vues::Carte {
         // Box pas ajoutée : elle est quand même dessinée, d'après son adresse. Personne ne prend sa place.
         let absente = seul.is_none() && self.internet_n().is_none();
         let sortie = self.sortie_ip().filter(|ip| ordre.iter().any(|i| ip_voisine(&self.fiches[*i].c.ip, ip)));
@@ -1560,34 +1590,29 @@ impl App {
         if masquee || absente && sortie.is_none() { noeuds = carte::sans_racine(noeuds); }
         else if absente { noeuds[0].note = tr("pas ajoutée dans l'app", "not added to the app").into(); }
         if seul.is_some() { noeuds = carte::replier(noeuds); }
-        let q = self.filtre.trim().to_lowercase();
-        let clic = egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| carte::dessiner(ui, &noeuds, &q)).inner;
-        match clic {
-            Some(carte::Clic::Appareil(c)) => { let ip = c.ip.clone(); self.detail = Some((*c, ip)); }
-            // Un répéteur n'a pas de page à lui : sa fiche d'appareil.
-            Some(carte::Clic::Routeur(id)) if repeteurs.iter().any(|r| r.0.mac == id) => if let Some(c) = repeteurs.iter().find(|r| r.0.mac == id).map(|r| r.0.clone()) { let ip = c.ip.clone(); self.detail = Some((c, ip)); },
-            Some(carte::Clic::Routeur(id)) if id.is_empty() => self.aller(Page::Decouverte),
-            // Depuis la carte d'un routeur, on passe à la carte de l'autre.
-            Some(carte::Clic::Routeur(id)) => if seul.is_none() { self.aller(Page::Routeur(id, Onglet::Resume)) } else if self.choisi().is_some_and(|i| self.fiches[i].c.id != id) { self.aller(Page::Routeur(id, Onglet::Appareils)) },
-            _ => {}
-        }
+        vues::Carte { noeuds, repeteurs: repeteurs.into_iter().map(|r| r.0).collect() }
     }
 
     fn appareils(&mut self, ui: &mut egui::Ui) {
         self.recherche_appareil(ui);
         let q = self.filtre.to_lowercase();
-        let mut l: Vec<Client> = self.clients_de(self.courant()).into_iter().filter(|c| (c.actif || self.hors_ligne || self.montres.contains(&c.mac) || (c.bloque && self.capacites().filtre)) && (q.is_empty() || format!("{} {} {}", c.nom, c.ip, c.mac).to_lowercase().contains(&q))).collect();
-        l.sort_by_key(|c| c.ip.parse::<std::net::Ipv4Addr>().map_or(u32::MAX, u32::from));
+        let cle = vues::CleListe { commun: self.cle(), montres: self.montres.clone(), filtre: q.clone(), echelle: ui.ctx().pixels_per_point().to_bits() };
+        let liste = self.liste_gardee.lire(&cle).unwrap_or_else(|| {
+            let mut l: Vec<Client> = self.clients_de(self.courant()).into_iter().filter(|c| (c.actif || self.hors_ligne || self.montres.contains(&c.mac) || (c.bloque && self.capacites().filtre)) && (q.is_empty() || format!("{} {} {}", c.nom, c.ip, c.mac).to_lowercase().contains(&q))).collect();
+            l.sort_by_key(|c| c.ip.parse::<std::net::Ipv4Addr>().map_or(u32::MAX, u32::from));
+            let mesurer = |ui: &egui::Ui, v6: bool| largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()).filter(|x| v6 || !x.contains(':'))).max(90.0);
+            let v = vues::Liste { nom: largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.nom.as_str())) + 24.0, ip: mesurer(ui, true), ip4: mesurer(ui, false),
+                lien: largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()).chain([tr("Liaison", "Link")])), bloque: l.iter().any(|c| c.bloque), clients: l };
+            self.liste_gardee.garder(cle, v)
+        });
+        let l = &liste.clients;
         let k = self.capacites();
         let gerer = (k.clients && k.blocage) || k.filtre;
         let libre = self.fiches[self.courant()].libre();
-        let noms_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.nom.as_str())) + 24.0;
-        let ip_l = |v6: bool| largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.ip.as_str()).filter(|x| v6 || !x.contains(':'))).max(90.0);
-        let lien_l = largeur(ui, egui::TextStyle::Body, l.iter().map(|c| c.lien.as_str()).chain([tr("Liaison", "Link")]));
-        let boutons = if l.iter().any(|c| c.bloque) { 136.0 } else { 116.0 };
-        let mut mini = [noms_l.clamp(110.0, 280.0), ip_l(true), 145.0, lien_l, 60.0, boutons];
+        let boutons = if liste.bloque { 136.0 } else { 116.0 };
+        let mut mini = [liste.nom.clamp(110.0, 280.0), liste.ip, 145.0, liste.lien, 60.0, boutons];
         // Pas assez de place : une IPv6 est coupée d'abord (entière au survol), puis les noms.
-        outils::serrer(ui, &mut mini, 1, ip_l(false));
+        outils::serrer(ui, &mut mini, 1, liste.ip4);
         outils::serrer(ui, &mut mini, 0, 110.0);
         let l_col = outils::repartir(ui, &mini);
         let vise = l.iter().position(|c| self.montres.contains(&c.mac)).filter(|_| std::mem::take(&mut self.viser));
@@ -1752,7 +1777,7 @@ impl App {
             };
             l.push(Info { cle: "analyse".into(), nom: tr("Analyse", "Scan").into(), tourne: a.encours.is_some(), grave: a.encours.is_none(), breve: false, fond: false, parties: vec![p], fin: tr("terminée", "finished") });
         }
-        if let Some(e) = self.choisi().and_then(|i| self.fiches[i].etat.as_ref()) {
+        if let Some(e) = self.choisi().and_then(|i| self.fiches[i].etat.as_deref()) {
             for a in &e.avertissements { l.push(Info { cle: format!("partielle {a}"), nom: tr("Lecture partielle", "Partial read").into(), tourne: false, grave: false, breve: false, fond: true, parties: vec![(orange(), a.clone())], fin: "" }); }
         }
         l
@@ -1804,7 +1829,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { if self.reglages.maj { self.maj.installer_en_partant(); } }
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { if self.reglages.maj { self.maj.installer_en_partant(); } disque::finir(); }
 
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         if self.mica { [0.0; 4] } else if clair() { [0.953, 0.953, 0.953, 1.0] } else { [0.125, 0.125, 0.125, 1.0] }
@@ -1829,14 +1854,20 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.cadence.attendre();
         let ctx = &ui.ctx().clone();
         let en_clair = match self.reglages.apparence { Apparence::Clair => true, Apparence::Sombre => false, Apparence::Systeme => ctx.input(|i| i.raw.system_theme) == Some(egui::Theme::Light) };
         // Demandé sur une fenêtre encore cachée, Mica reste parfois une couleur unie : la première image se fait sans, et il est posé à la suivante.
         // Le réglage de Windows peut changer pendant que l'app est ouverte ; le choix de l'utilisateur reste gardé pour son retour.
-        let transparent = transparence();
-        if std::mem::replace(&mut self.transparent, transparent) != transparent { self.fond_attendu = true; }
+        // Lire le registre à chaque image coûtait autant que dessiner une petite page : une fois par seconde suffit.
+        let relire = self.apparence_lue.is_none_or(|t| t.elapsed() > Duration::from_millis(900));
+        if relire {
+            self.apparence_lue = Some(Instant::now());
+            let transparent = transparence();
+            if std::mem::replace(&mut self.transparent, transparent) != transparent { self.fond_attendu = true; }
+        }
         if std::mem::take(&mut self.fond_attendu) { self.mica = poser_fond(self.fenetre, self.fond()); ctx.request_repaint(); }
-        if suivre_accent() && self.theme == Some(en_clair) { appliquer(ctx, en_clair); ctx.request_repaint(); }
+        if relire && suivre_accent() && self.theme == Some(en_clair) { appliquer(ctx, en_clair); ctx.request_repaint(); }
         if self.theme != Some(en_clair) {
             self.fond_attendu = self.theme.is_none();
             self.theme = Some(en_clair);
@@ -1857,6 +1888,7 @@ impl eframe::App for App {
         self.historique(ctx);
         self.touche_actualiser(ctx);
         if self.sortie.0.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+            self.cadence.suivre(self.fenetre);
             self.sortie = (Some(Instant::now()), reseau::passerelle().map(|a| a.to_string()), reseau::voisins().into_iter().map(|(a, m)| (a.to_string(), m)).collect());
         }
 
@@ -2129,9 +2161,13 @@ fn main() -> eframe::Result {
         match nmap::scanner(&c, &Default::default(), |p, f| eprintln!("{p} {:.0} %", f * 100.0)) { Ok(r) => println!("{r:#?}"), Err(e) => { eprintln!("Erreur : {e}"); std::process::exit(1); } }
         return Ok(());
     }
+    // La carte graphique prend plus de 300 ms à s'ouvrir : le journal se lit pendant ce temps.
+    let avance = thread::spawn(|| { let r = Reglages::lire(); journal::ouvrir(r.garder_journal); r });
     let options = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1380.0, 820.0]).with_min_inner_size([980.0, 520.0])
-        .with_transparent(true).with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../ressources/icone.png")).unwrap_or_default()), ..Default::default() };
-    let r = eframe::run_native(NOM, options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+        .with_transparent(true).with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../ressources/icone.png")).unwrap_or_default()),
+        // Voir cadence.rs.
+        glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() }, ..Default::default() };
+    let r = eframe::run_native(NOM, options, Box::new(|cc| Ok(Box::new(App::new(cc, avance)))));
     // Sans console, une erreur au lancement passerait inaperçue.
     if let Err(x) = &r { message(&f!("La fenêtre n'a pas pu s'ouvrir : {x}\n\nMets à jour le pilote de ta carte graphique (OpenGL 2 ou plus récent est nécessaire)." => "The window could not open: {x}\n\nUpdate your graphics driver (OpenGL 2 or later is required).")); }
     r
