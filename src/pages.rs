@@ -51,7 +51,12 @@ impl App {
             let colonne = |ui: &mut egui::Ui, n: usize, l: &[(String, String)]| {
                 egui::Grid::new(("infos", n)).num_columns(2).spacing([24.0, 9.0]).show(ui, |ui| for (k, v) in l {
                     ui.add(egui::Label::new(RichText::new(champ(k)).weak()).extend());
-                    texte_long(ui, &champ(v), max);
+                    let v = champ(v);
+                    let r = texte_long(ui, &v, max);
+                    if a_copier(k, &v) {
+                        if r.clicked() { copier(ui, &v); }
+                        r.on_hover_text(tr("Cliquer pour copier", "Click to copy"));
+                    }
                     ui.end_row();
                 });
             };

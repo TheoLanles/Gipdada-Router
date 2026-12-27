@@ -263,14 +263,20 @@ fn largeur<'a>(ui: &egui::Ui, style: egui::TextStyle, textes: impl Iterator<Item
     ui.fonts_mut(|f| textes.map(|t| f.layout_no_wrap(t.to_owned(), police.clone(), Color32::WHITE).size().x).fold(0.0, f32::max)).ceil() + 8.0
 }
 
+/// Ce qu'on a besoin de recopier ailleurs : une adresse IP ou MAC, un modèle, un numéro de série. Pas une durée ni une température.
+fn a_copier(nom: &str, valeur: &str) -> bool {
+    let mac = |m: &str| m.len() == 17 && m.split([':', '-']).filter(|x| x.len() == 2 && u8::from_str_radix(x, 16).is_ok()).count() == 6;
+    nom == "Modèle" || nom.to_lowercase().contains("série") || valeur.split([' ', ',', '\n', '/']).any(|m| m.parse::<std::net::IpAddr>().is_ok() || mac(m))
+}
+
 /// Texte sélectionnable, à la ligne au-delà de `max`. Mis en forme d'avance : un tableau le centre dans sa ligne comme les autres cases.
-fn texte_long(ui: &mut egui::Ui, t: &str, max: f32) {
+fn texte_long(ui: &mut egui::Ui, t: &str, max: f32) -> egui::Response {
     let (police, c) = (egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
     let mut mise = egui::text::LayoutJob::simple(t.to_owned(), police, c, max);
     // Même calage que les textes ordinaires, sinon 1 pixel d'écart avec la case voisine.
     mise.sections[0].format.valign = ui.layout().vertical_align();
     let g = ui.fonts_mut(|f| f.layout_job(mise));
-    ui.add(egui::Label::new(g).selectable(true));
+    ui.add(egui::Label::new(g).selectable(true))
 }
 
 /// Copie dans le presse-papiers, confirmée par « Copié » en bas à droite de la fenêtre.
@@ -313,9 +319,14 @@ fn montrer_copie(ctx: &egui::Context) {
 /// Texte entier au survol, copié d'un clic.
 fn copiable(ui: &mut egui::Ui, t: impl Into<RichText>, valeur: &str) {
     if valeur.is_empty() { return; }
-    let t: RichText = t.into();
-    let l = ui.add(egui::Label::new(t).selectable(false).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if l.clicked() { copier(ui, valeur); }
+    copiable_etiquette(ui, egui::Label::new(t.into()), valeur, egui::Sense::click());
+}
+
+/// Comme `copiable`. Avec `click_and_drag`, un clic lent ou un glissé pour sélectionner copie aussi ; pas dans une carte qu'on déplace.
+fn copiable_etiquette(ui: &mut egui::Ui, l: egui::Label, valeur: &str, sens: egui::Sense) {
+    if valeur.is_empty() { return; }
+    let l = ui.add(l.selectable(false).sense(sens)).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if l.clicked() || l.drag_stopped() { copier(ui, valeur); }
     l.on_hover_text(f!("{valeur}\nCliquer pour copier" => "{valeur}\nClick to copy"));
 }
 
@@ -2226,6 +2237,13 @@ mod tests {
     fn deplacement() {
         let m = [10.0, 50.0, 120.0];
         assert_eq!([(0, 40.0), (0, 60.0), (0, 500.0), (2, 60.0), (2, -5.0), (1, 50.0)].map(|(i, y)| place_voulue(&m, i, y)), [0, 1, 2, 2, 0, 1]);
+    }
+    #[test]
+    fn seulement_l_utile_se_copie() {
+        let oui = [("Adresse IPv4", "203.0.113.7"), ("Préfixe IPv6", "2001:db8:1::/56"), ("Serveurs DNS", "192.0.2.1\n192.0.2.2"), ("Adresse IPv4", "10.0.0.2 / 255.255.255.0"), ("Adresse MAC", "02:00:00:00:00:1A"), ("Modèle", "Livebox 5"), ("Numéro de série", "ABC123")];
+        let non = [("Allumée depuis", "21 j 6 h"), ("Mémoire libre", "512 / 1024 Mo"), ("Signal fibre reçu", "-19.8 dBm (bon)"), ("Internet", "Connecté"), ("Date", "05/12/2026 06:41"), ("Logiciel", "24.10.1"), ("", "")];
+        for (n, v) in oui { assert!(a_copier(n, v), "{n}"); }
+        for (n, v) in non { assert!(!a_copier(n, v), "{n}"); }
     }
     #[test]
     fn copie_confirmee_en_bas_a_droite() {

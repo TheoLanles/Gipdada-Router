@@ -145,7 +145,7 @@ impl App {
                 ui.label(RichText::new(t).font(egui::FontId::new(20.0, gras())));
                 if !sait {
                     ui.horizontal(|ui| {
-                        if let Some(ip) = self.sortie_ip() { copiable(ui, RichText::new(&ip).weak(), &ip); }
+                        if let Some(ip) = self.sortie_ip() { copiable_etiquette(ui, egui::Label::new(RichText::new(&ip).weak()), &ip, egui::Sense::click_and_drag()); }
                         ui.label(RichText::new(tr("Elle n'est pas dans l'app.", "It is not in the app.")).weak());
                         if ui.link(tr("Ajouter la box", "Add the main router")).clicked() { *vers = Some(Page::Decouverte); }
                     });
@@ -159,7 +159,7 @@ impl App {
                     for (n, k) in [("IPv4", "Adresse IPv4"), ("IPv6", "Adresse IPv6")] {
                         if e.info(k).is_empty() { continue; }
                         ui.label(RichText::new(n).small().weak());
-                        copiable(ui, e.info(k), e.info(k));
+                        copiable_etiquette(ui, egui::Label::new(e.info(k)), e.info(k), egui::Sense::click_and_drag());
                         ui.add_space(8.0);
                     }
                 });
@@ -346,7 +346,7 @@ impl App {
                                     ui.label(RichText::new(t).small().weak());
                                     copiable(ui, RichText::new(&f.c.ip).small().weak(), &f.c.ip);
                                     let m = e.info("Modèle");
-                                    if !m.is_empty() { ui.add(egui::Label::new(RichText::new(m).small().weak()).truncate()); }
+                                    copiable_etiquette(ui, egui::Label::new(RichText::new(m).small().weak()).truncate(), m, egui::Sense::click());
                                 });
                             });
                         });

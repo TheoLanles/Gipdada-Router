@@ -416,7 +416,8 @@ pub fn chiffre(ui: &mut Ui, ic: &str, t: &str, valeur: &str, c: Color32, suite: 
         ui.spacing_mut().item_spacing.y = 3.0;
         ui.horizontal(|ui| { ui.label(icone(ic, 14.0).color(accent())); ui.add(Label::new(RichText::new(t).small().weak()).truncate()); });
         ui.add(Label::new(RichText::new(valeur).font(FontId::new(17.0, gras())).color(c)).truncate()).on_hover_text(valeur);
-        ui.add(Label::new(RichText::new(suite).small().weak()).truncate()).on_hover_text(suite);
+        let l = Label::new(RichText::new(suite).small().weak()).truncate();
+        if crate::a_copier("", suite) { crate::copiable_etiquette(ui, l, suite, Sense::click_and_drag()); } else { ui.add(l).on_hover_text(suite); }
     });
 }
 

@@ -4,6 +4,7 @@
 
 - Bbox : le logo Bouygues Telecom remplace l'icône générique.
 - Copier une adresse, un nom ou un mot de passe affiche « Copié » en bas à droite de la fenêtre, et non plus à côté du texte. Le bouton « Copier » du journal le confirme aussi.
+- Accueil et Résumé : l'adresse IP publique, les autres adresses (DNS, passerelle, MAC), le modèle et le numéro de série se copient d'un clic. Un clic lent sur l'IP publique marche aussi.
 - Animations et défilement plus fluides : l'application suit la fréquence de l'écran. Sur un écran à 165 Hz, elle restait entre 80 et 100 images par seconde.
 - Pages Appareils et Cartographie plus légères, et démarrage un peu plus rapide.
 
